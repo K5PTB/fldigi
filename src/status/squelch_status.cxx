@@ -331,6 +331,10 @@ void show_band_mode_change()
 		if (active_modem->get_cap() & modem::CAP_REV) {
 			wf->btnRev->value(progStatus.reverse);
 			wf->btnRev->activate();
+			// Apply the restored value to the decoder as btnRev_cb does,
+			// so the button and the decoder cannot disagree (#18).
+			wf->Reverse(progStatus.reverse);
+			active_modem->set_reverse(progStatus.reverse);
 		}
 		else {
 			wf->btnRev->value(0);

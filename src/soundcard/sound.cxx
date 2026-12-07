@@ -2568,8 +2568,14 @@ int SoundTCI::Open(int mode, int freq)
 	if (!tci_connected() && !tci_watchdog_active())
 		throw SndException("TCI is not connected -- check Rig Control/TCI");
 
+	// sample_frequency is the rate of the buffers exchanged with the modem,
+	// as in SoundPort::Open(). SoundBase's read_file() and write_file()
+	// resample against it, so setting it to the TCI stream's rate made
+	// Playback slow (6x at an 8 kHz modem) and RX capture / Generate files
+	// fast. Read() and resample_write() convert against
+	// TCI_AUDIO_SAMPLE_RATE themselves.
 	req_sample_rate = freq;
-	sample_frequency = TCI_AUDIO_SAMPLE_RATE;
+	sample_frequency = freq;
 
 	LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "SoundTCI::Open mode=%d freq=%d", mode, freq);
 
@@ -2760,7 +2766,7 @@ size_t SoundTCI::Read(float *buf, size_t count)
 		rx_subscribed = want_rx;
 	}
 
-	double ratio = req_sample_rate / (double)sample_frequency;
+	double ratio = req_sample_rate / (double)TCI_AUDIO_SAMPLE_RATE;
 	size_t n = 0;
 	long r;
 	while (n < count) {

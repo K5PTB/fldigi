@@ -37,6 +37,7 @@
 #include "trx.h"
 #include "configuration.h"
 #include "rigsupport.h"
+#include "rigxml.h"       // LSBmodes
 #include "confdialog.h"   // menuTciRx -- the Rig selector this file populates
 #include "threads.h"
 #include "misc.h"
@@ -350,6 +351,16 @@ bool init_Tci_RigDialog()
 		qso_opMODE->add(tci_modes[i]);
 	qso_opMODE->index(4); // USB
 	qso_opMODE->activate();
+
+	// ModeIsLSB() reads LSBmodes, which only the other rig types fill
+	// (init_NoRig_RigDialog, rig XML). Without this, every TCI mode is
+	// treated as upper sideband. RTTY and CWR are AetherSDR's names for
+	// modes the radio demodulates lower sideband.
+	LSBmodes.clear();
+	LSBmodes.push_back("LSB");
+	LSBmodes.push_back("DIGL");
+	LSBmodes.push_back("RTTY");
+	LSBmodes.push_back("CWR");
 
 	xcvr_title = "TCI";
 	setTitle();

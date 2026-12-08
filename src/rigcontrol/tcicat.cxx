@@ -47,8 +47,9 @@
 
 LOG_FILE_SOURCE(debug::LOG_RIGCONTROL);
 
-// TCI's fixed rig-mode vocabulary (matches flrig's tcisdr.cxx vTCI_modes[]
-// for the SunSDR2/ExpertSDR3/AetherSDR TCI dialect). Stage 1 does not
+// The mode menu when the server sends no modulations_list (matches flrig's
+// tcisdr.cxx vTCI_modes[]); a server that sends one gets its own list
+// instead (tci_fill_mode_menu). Stage 1 does not
 // implement bandwidth control, so qso_opBW is left deactivated for TCI,
 // matching init_NoRig_RigDialog()'s placeholder approach.
 static const char *tci_modes[] = {
@@ -336,6 +337,28 @@ void tci_set_ptt(int on)
 	tci_send(cmd);
 }
 
+// The mode menu: the server's modulations_list once it has sent one, else
+// tci_modes[]. Main thread only. Keeps the shown mode if it is still offered,
+// else USB, else the first entry.
+static void tci_fill_mode_menu()
+{
+	std::vector<std::string> modes;
+	{
+		guard_lock lock(&tci_vals_mutex);
+		modes = tci_vals.modes;
+	}
+	if (modes.empty())
+		modes.assign(tci_modes, tci_modes + sizeof(tci_modes)/sizeof(tci_modes[0]));
+
+	const std::string shown = qso_opMODE->value() ? qso_opMODE->value() : "";
+	qso_opMODE->clear();
+	for (size_t i = 0; i < modes.size(); i++)
+		qso_opMODE->add(modes[i].c_str());
+	int i = qso_opMODE->find_index(shown.c_str());
+	if (i < 0) i = qso_opMODE->find_index("USB");
+	qso_opMODE->index(i < 0 ? 0 : i);
+}
+
 bool init_Tci_RigDialog()
 {
 	LOG_DEBUG("%s", "tci");
@@ -346,10 +369,7 @@ bool init_Tci_RigDialog()
 	qso_opBW->redraw();
 	qso_opBW->deactivate();
 
-	qso_opMODE->clear();
-	for (size_t i = 0; i < sizeof(tci_modes)/sizeof(tci_modes[0]); i++)
-		qso_opMODE->add(tci_modes[i]);
-	qso_opMODE->index(4); // USB
+	tci_fill_mode_menu();
 	qso_opMODE->activate();
 
 	// ModeIsLSB() reads LSBmodes, which only the other rig types fill
@@ -399,14 +419,12 @@ static void tci_do_mode_update(void *)
 	if (!qso_opMODE) return;
 	guard_lock lock(&tci_vals_mutex);
 	// value(const char*) leaves the widget unchanged if the string matches no
-	// menu item, so a modulation name outside tci_modes[] would silently show a
+	// menu item, so a modulation name outside the menu would silently show a
 	// stale mode. Note it rather than fail quietly.
 	const std::string& m = tci_vals.A.mod;
-	for (size_t i = 0; i < sizeof(tci_modes)/sizeof(tci_modes[0]); i++) {
-		if (m == tci_modes[i]) {
-			qso_opMODE->value(m.c_str());
-			return;
-		}
+	if (qso_opMODE->find_index(m.c_str()) >= 0) {
+		qso_opMODE->value(m.c_str());
+		return;
 	}
 	LOG_VERBOSE("TCI modulation '%s' not in mode list -- display unchanged", m.c_str());
 }
@@ -414,6 +432,18 @@ static void tci_do_mode_update(void *)
 void tci_on_mode_update()
 {
 	Fl::awake(tci_do_mode_update);
+}
+
+static void tci_do_modes_update(void *)
+{
+	if (!qso_opMODE) return;
+	tci_fill_mode_menu();
+	tci_do_mode_update(0);   // show the reported mode in the new menu
+}
+
+void tci_on_modes_update()
+{
+	Fl::awake(tci_do_modes_update);
 }
 
 // Rig selector (Rig Control/TCI -> Rig).

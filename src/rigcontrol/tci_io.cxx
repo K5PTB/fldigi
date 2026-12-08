@@ -709,6 +709,21 @@ static void handle_command(const std::string& cmd, const std::vector<std::string
 		channels_count_.store(ival);
 		return;
 	}
+	// modulations_list:usb,lsb,...; -- global, no receiver index. TCI 2.1
+	// leaves the mode names to the server; this is the set it accepts.
+	else if (cmd == "MODULATIONS_LIST") {
+		std::vector<std::string> modes;
+		for (size_t i = 0; i < a.size(); i++)
+			if (!a[i].empty()) modes.push_back(a[i]);
+		if (modes.empty()) return;
+		{
+			guard_lock lock(&tci_vals_mutex);
+			tci_vals.modes = modes;
+		}
+		LOG_INFO("TCI modulations_list: %d modes", (int)modes.size());
+		tci_on_modes_update();
+		return;
+	}
 
 	// tx_enable:<trx>,<bool> -- server-to-client only (TCI v2.0 and Thetis both
 	// define it that way; never send it). Arrives per receiver in the init
@@ -1019,6 +1034,13 @@ void tci_open(std::string address, std::string port)
 		if (!send_list)
 			send_list = new std::list<std::string>;
 		send_list->clear();
+	}
+
+	// A new connection may be a different server: forget the old one's
+	// modes until this one announces its own.
+	{
+		guard_lock V(&tci_vals_mutex);
+		tci_vals.modes.clear();
 	}
 
 	tci_run = true;

@@ -39,12 +39,15 @@
 namespace {
 
 enum value_kind {
-	V_INDEX,     // receiver / transceiver number: whole number, 0 or more
+	V_INDEX,     // whole number, 0 or more: receiver / transceiver number,
+	             // frequency in Hz
 	V_NUMBER,    // number, may have a decimal part; range checked
 	V_INTEGER,   // whole number; range checked
 	V_EDGE,      // whole number, no range (filter edge in Hz, may be negative)
 	V_BOOL,      // true / false
-	V_WORD       // one of a list of words, any case
+	V_WORD,      // one of a list of words, any case
+	V_NAME,      // one word of letters and digits, any case (a mode name)
+	V_TEXT       // any text (not empty, no spaces, ',' or ';')
 };
 
 struct value_rule {
@@ -58,14 +61,18 @@ struct value_rule {
 // a set value does not matter. An unknown mode is ignored."
 const char *const agc_modes[] = { "NORMAL", "FAST", "OFF", 0 };
 
+// read_args for a command that has no read form (SPOT).
+const size_t NO_READ = (size_t)-1;
+
 struct allowed_cmd {
 	const char *name;        // upper case
-	size_t      read_args;   // values in the read form (refused)
+	size_t      read_args;   // values in the read form (refused), or NO_READ
 	size_t      set_args;    // values in the set form
-	value_rule  rule[3];
+	value_rule  rule[5];
 };
 
-// TCI Protocol 2.1, section 4.2 "Bidirectional Control Commands".
+// TCI Protocol 2.1, sections 4.2 "Bidirectional Control Commands" and
+// 4.3 "Unidirectional Control Commands" (SPOT).
 const allowed_cmd allowed[] = {
 	// VOLUME:arg1;  arg1 = volume, dB, -60..0 (-60 = no sound). Read: VOLUME;
 	{ "VOLUME", 0, 1, {
@@ -99,6 +106,34 @@ const allowed_cmd allowed[] = {
 		{ V_INDEX, 0, 0, "receiver", 0 },
 		{ V_EDGE, 0, 0, "lower filter edge", 0 },
 		{ V_EDGE, 0, 0, "upper filter edge", 0 } } },
+	// TUNE_DRIVE:arg1,arg2;  arg1 = transceiver, arg2 = output power in Tune
+	// mode, 0..100. Read: TUNE_DRIVE:arg1;
+	{ "TUNE_DRIVE", 1, 2, {
+		{ V_INDEX, 0, 0, "transceiver", 0 },
+		{ V_INTEGER, 0, 100, "tune drive", 0 } } },
+	// VFO:arg1,arg2,arg3;  arg1 = receiver, arg2 = channel (A/B), arg3 =
+	// frequency, Hz. Read: VFO:arg1,arg2;
+	{ "VFO", 2, 3, {
+		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, 0, 1, "channel", 0 },
+		{ V_INDEX, 0, 0, "frequency", 0 } } },
+	// MODULATION:arg1,arg2;  arg1 = receiver, arg2 = mode (string). The modes
+	// are the server's own (MODULATIONS_LIST), so only the form is checked.
+	// Read: MODULATION:arg1;
+	{ "MODULATION", 1, 2, {
+		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_NAME, 0, 0, "mode", 0 } } },
+	// SPOT:arg1,arg2,arg3,arg4,arg5;  arg1 = callsign, arg2 = mode type,
+	// arg3 = frequency, Hz, arg4 = ARGB colour, arg5 = additional text.
+	// No read form. All five are required here: the server drops empty
+	// arguments when it parses (section 4.7, note 1), which would shift the
+	// values after them.
+	{ "SPOT", NO_READ, 5, {
+		{ V_TEXT, 0, 0, "callsign", 0 },
+		{ V_TEXT, 0, 0, "mode", 0 },
+		{ V_INDEX, 0, 0, "frequency", 0 },
+		{ V_INTEGER, 0, 4294967295.0, "colour", 0 },
+		{ V_TEXT, 0, 0, "text", 0 } } },
 };
 
 std::string upper(std::string s)
@@ -109,14 +144,15 @@ std::string upper(std::string s)
 }
 
 // optional '-', then one or more digits
-bool whole_number(const std::string &s, long &out)
+// (long long: a long is 32 bits on Windows, too small for a SPOT colour)
+bool whole_number(const std::string &s, long long &out)
 {
 	size_t i = (!s.empty() && s[0] == '-') ? 1 : 0;
 	if (i == s.size()) return false;
 	for (size_t j = i; j < s.size(); j++)
 		if (!isdigit((unsigned char)s[j])) return false;
 	errno = 0;
-	out = strtol(s.c_str(), 0, 10);
+	out = strtoll(s.c_str(), 0, 10);
 	return errno == 0;
 }
 
@@ -142,7 +178,7 @@ bool decimal_number(const std::string &s, double &out)
 std::string range_text(const value_rule &r)
 {
 	char buf[64];
-	snprintf(buf, sizeof(buf), "%g..%g", r.lo, r.hi);
+	snprintf(buf, sizeof(buf), "%.10g..%.10g", r.lo, r.hi);
 	return buf;
 }
 
@@ -161,7 +197,7 @@ std::string word_list(const char *const *w)
 std::string check_value(const std::string &name, const value_rule &r,
                         const std::string &v)
 {
-	long n = 0;
+	long long n = 0;
 	double d = 0;
 	switch (r.kind) {
 	case V_INDEX:
@@ -196,6 +232,14 @@ std::string check_value(const std::string &name, const value_rule &r,
 			if (u == r.words[i]) return "";
 		return name + ": " + r.what + " must be " + word_list(r.words);
 	}
+	case V_NAME:
+		for (size_t i = 0; i < v.size(); i++)
+			if (!isalnum((unsigned char)v[i]))
+				return name + ": " + r.what + " must be letters and digits";
+		break;
+	case V_TEXT:
+		// Empty values, spaces, ',' and ';' are refused before this point.
+		break;
 	}
 	return "";
 }

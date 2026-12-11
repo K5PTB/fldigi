@@ -79,7 +79,19 @@ filter width, AGC gain or drive when you change mode:
   | `AGC_GAIN` | `AGC_GAIN:receiver,dB;` | −20 … 120 dB |
   | `DRIVE` | `DRIVE:transceiver,power;` | 0 … 100 |
   | `RX_FILTER_BAND` | `RX_FILTER_BAND:receiver,low,high;` | edges in Hz |
+  | `TUNE_DRIVE` | `TUNE_DRIVE:transceiver,power;` | 0 … 100 |
+  | `VFO` | `VFO:receiver,channel,Hz;` | channel 0 (VFO A) or 1 (VFO B); frequency in Hz |
+  | `MODULATION` | `MODULATION:receiver,mode;` | a mode the radio lists, such as `USB` |
+  | `SPOT` | `SPOT:callsign,mode,Hz,colour,text;` | colour = ARGB as one number, 0 … 4294967295 |
 
+- **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's
+  own receiver, the `<QSY:…>` and `<RIGMODE:…>` tags already work over TCI.
+  The mode names are the radio's own (the list it sends when fldigi
+  connects); fldigi checks only that the name is letters and digits.
+- **`SPOT`** puts a callsign on the radio's panorama, for example
+  `<RIGTCI:SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;>` (the specification's
+  example). All five values are needed. The callsign is the text written in
+  the macro: a tag cannot hold another tag such as `<CALL>`.
 - **Receiver numbers are sent as written.** TCI counts from 0: receiver 0 is
   RX1, receiver 1 is RX2. They do not follow the receiver chosen under
   **Rig Control → TCI → Rig**.

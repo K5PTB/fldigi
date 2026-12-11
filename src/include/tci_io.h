@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <pthread.h>
 
 #include "WSclient.h"
@@ -51,6 +52,9 @@ struct TCI_VFO {
 
 struct TCI_VALS {
 	TCI_VFO A;
+	// The server's modulations_list (init burst), upper-cased like every
+	// TCI message. Empty until it arrives, and for a server that sends none.
+	std::vector<std::string> modes;
 };
 
 extern TCI_VALS tci_vals;
@@ -195,6 +199,9 @@ extern unsigned tci_connection_generation(void);
 extern void tci_on_freq_update();
 extern void tci_on_mode_update();
 extern void tci_on_smeter_update();
+
+// The server announced its modulations_list. Rebuilds the mode menu from it.
+extern void tci_on_modes_update();
 
 // The server reported a new trx_count -- at connect, and again whenever a
 // receiver appears or disappears (a slice opened or closed in AetherSDR).

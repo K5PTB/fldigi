@@ -84,6 +84,44 @@ filter width, AGC gain or drive when you change mode:
   | `MODULATION` | `MODULATION:receiver,mode;` | a mode the radio lists, such as `USB` |
   | `SPOT` | `SPOT:callsign,mode,Hz,colour,text;` | colour = ARGB as one number, 0 … 4294967295 |
 
+- **Also allowed: receive and other settings (set forms only):**
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `RX_NB_ENABLE` | `RX_NB_ENABLE:receiver,state;` | noise blanker, `true` or `false` |
+  | `RX_NB_PARAM` | `RX_NB_PARAM:receiver,threshold,duration;` | threshold 1 … 100, pulse duration 1 … 300 |
+  | `RX_NR_ENABLE` | `RX_NR_ENABLE:receiver,state;` | noise reduction |
+  | `RX_ANF_ENABLE` | `RX_ANF_ENABLE:receiver,state;` | automatic notch filter |
+  | `RX_APF_ENABLE` | `RX_APF_ENABLE:receiver,state;` | analog peak filter |
+  | `RX_NF_ENABLE` | `RX_NF_ENABLE:receiver,state;` | notch filters |
+  | `RX_ANC_ENABLE` | `RX_ANC_ENABLE:receiver,state;` | adaptive noise cancellation |
+  | `RX_BIN_ENABLE` | `RX_BIN_ENABLE:receiver,state;` | pseudo stereo (binaural) |
+  | `RX_DSE_ENABLE` | `RX_DSE_ENABLE:receiver,state;` | digital surround effect (CW) |
+  | `MUTE` | `MUTE:state;` | main volume muted |
+  | `RX_MUTE` | `RX_MUTE:receiver,state;` | one receiver muted |
+  | `RX_VOLUME` | `RX_VOLUME:receiver,channel,dB;` | −60 … 0 dB |
+  | `RX_BALANCE` | `RX_BALANCE:receiver,channel,dB;` | −40 … 40 dB (negative lowers the left channel) |
+  | `SQL_ENABLE` | `SQL_ENABLE:receiver,state;` | squelch |
+  | `SQL_LEVEL` | `SQL_LEVEL:receiver,dB;` | −140 … 0 dB |
+  | `RIT_ENABLE` | `RIT_ENABLE:receiver,state;` | `true` or `false` |
+  | `RIT_OFFSET` | `RIT_OFFSET:receiver,Hz;` | offset in Hz, may be negative |
+  | `LOCK` | `LOCK:receiver,state;` | tuning lock |
+  | `DIGL_OFFSET` | `DIGL_OFFSET:Hz;` | 0 … 4000 Hz |
+  | `DIGU_OFFSET` | `DIGU_OFFSET:Hz;` | 0 … 4000 Hz |
+  | `RX_CHANNEL_ENABLE` | `RX_CHANNEL_ENABLE:receiver,channel,state;` | the second channel (VFO B) |
+  | `XIT_ENABLE` | `XIT_ENABLE:transceiver,state;` | `true` or `false` |
+  | `XIT_OFFSET` | `XIT_OFFSET:transceiver,Hz;` | offset in Hz, may be negative |
+  | `SPLIT_ENABLE` | `SPLIT_ENABLE:transceiver,state;` | `true` or `false` |
+  | `CW_KEYER_SPEED` | `CW_KEYER_SPEED:wpm;` | 1 … 60 WPM |
+  | `CW_MACROS_SPEED` | `CW_MACROS_SPEED:wpm;` | 1 … 60 WPM |
+  | `CW_MACROS_DELAY` | `CW_MACROS_DELAY:ms;` | 10 … 1000 ms |
+
+  A state is `true` or `false`; a channel is 0 (VFO A) or 1 (VFO B). Some
+  noise-reduction commands work only in some modes (the specification lists
+  them); in other modes the radio rejects the command and answers with its
+  current state. `XIT_…`,
+  `SPLIT_ENABLE` and the CW speed and delay change transmit settings; none of
+  them makes the radio transmit.
 - **Levels are whole numbers:** `VOLUME:-12;`, not `VOLUME:-12.5;`.
 
 - **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's

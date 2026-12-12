@@ -43,7 +43,8 @@ enum value_kind {
 	             // below the server's count when the count is known
 	V_INDEX,     // whole number, 0 or more (frequency in Hz)
 	V_INTEGER,   // whole number; range checked
-	V_EDGE,      // whole number, no range (filter edge in Hz, may be negative)
+	V_EDGE,      // whole number, no range (Hz, may be negative: filter edge,
+	             // RIT / XIT offset)
 	V_BOOL,      // true / false
 	V_WORD,      // one of a list of words, any case
 	V_NAME,      // one word of letters and digits, any case (a mode name)
@@ -72,7 +73,8 @@ struct allowed_cmd {
 };
 
 // TCI Protocol 2.1, sections 4.2 "Bidirectional Control Commands" and
-// 4.3 "Unidirectional Control Commands" (SPOT). Levels in dB are whole
+// 4.3 "Unidirectional Control Commands" (SPOT). A logical value is written
+// true or false, as in the specification's examples. Levels in dB are whole
 // numbers here: section 4.7, note 4, "Frequencies and levels are returned as
 // integers"; a decimal point would also depend on the locale.
 const allowed_cmd allowed[] = {
@@ -136,6 +138,121 @@ const allowed_cmd allowed[] = {
 		{ V_INDEX, 0, 0, "frequency", 0 },
 		{ V_INTEGER, 0, 4294967295.0, "colour", 0 },
 		{ V_TEXT, 0, 0, "text", 0 } } },
+	// ---- Receive settings (fldigi-tci-aether-testing, batch 3a). Each
+	// "rN" is the receiver, "tN" the transceiver; a state is true / false.
+	// Some DSP commands work only in some modes: the server then answers
+	// with its current state (the specification's notes).
+	// RX_NB_ENABLE:rN,state;  noise blanker. Read: RX_NB_ENABLE:rN;
+	{ "RX_NB_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_NB_PARAM:rN,threshold,duration;  threshold 1..100, pulse duration
+	// 1..300; both are needed in the set form. Read: RX_NB_PARAM:rN;
+	{ "RX_NB_PARAM", 1, 3, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, 1, 100, "threshold", 0 },
+		{ V_INTEGER, 1, 300, "pulse duration", 0 } } },
+	// RX_NR_ENABLE:rN,state;  noise reduction. Read: RX_NR_ENABLE:rN;
+	{ "RX_NR_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_ANF_ENABLE:rN,state;  automatic notch filter.
+	{ "RX_ANF_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_APF_ENABLE:rN,state;  analog peak filter.
+	{ "RX_APF_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_NF_ENABLE:rN,state;  notch filters.
+	{ "RX_NF_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_ANC_ENABLE:rN,state;  adaptive noise cancellation.
+	{ "RX_ANC_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_BIN_ENABLE:rN,state;  pseudo stereo (binaural).
+	{ "RX_BIN_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_DSE_ENABLE:rN,state;  digital surround effect (CW).
+	{ "RX_DSE_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// MUTE:state;  main volume muted. Read: MUTE;
+	{ "MUTE", 0, 1, {
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_MUTE:rN,state;  one receiver muted. Read: RX_MUTE:rN;
+	{ "RX_MUTE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RX_VOLUME:rN,channel,dB;  -60..0 dB (-60 = no sound).
+	// Read: RX_VOLUME:rN,channel;
+	{ "RX_VOLUME", 2, 3, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, 0, 1, "channel", 0 },
+		{ V_INTEGER, -60, 0, "volume", 0 } } },
+	// RX_BALANCE:rN,channel,dB;  -40..40 dB (negative lowers the left
+	// channel, positive the right). Read: RX_BALANCE:rN,channel;
+	{ "RX_BALANCE", 2, 3, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, 0, 1, "channel", 0 },
+		{ V_INTEGER, -40, 40, "balance", 0 } } },
+	// SQL_ENABLE:rN,state;  squelch. Read: SQL_ENABLE:rN;
+	{ "SQL_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// SQL_LEVEL:rN,dB;  squelch threshold -140..0 dB. Read: SQL_LEVEL:rN;
+	{ "SQL_LEVEL", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, -140, 0, "squelch level", 0 } } },
+	// RIT_ENABLE:rN,state;  Read: RIT_ENABLE:rN;
+	{ "RIT_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// RIT_OFFSET:rN,Hz;  (no range given; example 0,500). Read: RIT_OFFSET:rN;
+	{ "RIT_OFFSET", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_EDGE, 0, 0, "RIT offset", 0 } } },
+	// LOCK:rN,state;  tuning frequency lock. Read: LOCK:rN;
+	{ "LOCK", 1, 2, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// DIGL_OFFSET:Hz;  DIGL mode offset, 0..4000 Hz. Read: DIGL_OFFSET;
+	{ "DIGL_OFFSET", 0, 1, {
+		{ V_INTEGER, 0, 4000, "DIGL offset", 0 } } },
+	// DIGU_OFFSET:Hz;  DIGU mode offset, 0..4000 Hz. Read: DIGU_OFFSET;
+	{ "DIGU_OFFSET", 0, 1, {
+		{ V_INTEGER, 0, 4000, "DIGU offset", 0 } } },
+	// RX_CHANNEL_ENABLE:rN,channel,state;  the second channel (VFO B).
+	// Read: RX_CHANNEL_ENABLE:rN,channel;
+	{ "RX_CHANNEL_ENABLE", 2, 3, {
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, 0, 1, "channel", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// XIT_ENABLE:tN,state;  Read: XIT_ENABLE:tN;
+	{ "XIT_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// XIT_OFFSET:tN,Hz;  (no range given; example 0,-350). Read: XIT_OFFSET:tN;
+	{ "XIT_OFFSET", 1, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_EDGE, 0, 0, "XIT offset", 0 } } },
+	// SPLIT_ENABLE:tN,state;  Read: SPLIT_ENABLE:tN;
+	{ "SPLIT_ENABLE", 1, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// CW_KEYER_SPEED:wpm;  1..60 WPM. Read: CW_KEYER_SPEED;
+	{ "CW_KEYER_SPEED", 0, 1, {
+		{ V_INTEGER, 1, 60, "CW keyer speed", 0 } } },
+	// CW_MACROS_SPEED:wpm;  1..60 WPM. Read: CW_MACROS_SPEED;
+	{ "CW_MACROS_SPEED", 0, 1, {
+		{ V_INTEGER, 1, 60, "CW macros speed", 0 } } },
+	// CW_MACROS_DELAY:ms;  delay before CW transmission starts, 10..1000 ms.
+	// Read: CW_MACROS_DELAY;
+	{ "CW_MACROS_DELAY", 0, 1, {
+		{ V_INTEGER, 10, 1000, "CW macros delay", 0 } } },
 };
 
 std::string upper(std::string s)

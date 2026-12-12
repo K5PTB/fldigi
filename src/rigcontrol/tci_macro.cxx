@@ -232,6 +232,17 @@ std::string check_value(const std::string &name, const value_rule &r,
 
 } // namespace
 
+std::string tci_macro_frame_check(const std::string &cmd)
+{
+	if (cmd.empty())
+		return "empty command";
+	if (cmd[cmd.size() - 1] != ';')
+		return "missing final ;";
+	if (cmd.find(';') != cmd.size() - 1)
+		return "one command per tag";
+	return "";
+}
+
 std::string tci_macro_check(const std::string &cmd, int trx_count)
 {
 	if (cmd.empty())
@@ -239,10 +250,9 @@ std::string tci_macro_check(const std::string &cmd, int trx_count)
 	for (size_t i = 0; i < cmd.size(); i++)
 		if (isspace((unsigned char)cmd[i]))
 			return "spaces are not allowed";
-	if (cmd[cmd.size() - 1] != ';')
-		return "missing final ;";
-	if (cmd.find(';') != cmd.size() - 1)
-		return "one command per tag";
+	const std::string frame = tci_macro_frame_check(cmd);
+	if (!frame.empty())
+		return frame;
 
 	const std::string body = cmd.substr(0, cmd.size() - 1);
 	const size_t colon = body.find(':');

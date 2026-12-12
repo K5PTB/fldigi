@@ -34,4 +34,10 @@
 // known, so that check is skipped.
 std::string tci_macro_check(const std::string &cmd, int trx_count = 0);
 
+// Only the form of a tag: not empty, one command, ending in ';'. Used
+// instead of tci_macro_check() when fldigi is started with
+// RIGTCI_SEND_AS_WRITTEN=1, to probe what a TCI server does with commands
+// the full check refuses.
+std::string tci_macro_frame_check(const std::string &cmd);
+
 #endif

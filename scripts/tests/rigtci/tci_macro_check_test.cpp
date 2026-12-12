@@ -54,6 +54,8 @@ static const tcase cases[] = {
 	{"spec", "RX_FILTER_BAND:0,30,2700;", ""},
 	{"spec", "RX_FILTER_BAND:1,-2900,-70;", ""},
 	{"spec", "RX_FILTER_BAND:0;", "RX_FILTER_BAND:0; is a read, not a set"},
+	// SOURCED: spec CW_MACROS example (spec text line 2156); strict mode refuses its spaces
+	{"spec", "CW_MACROS:0,TU RA6LH 599;", "spaces are not allowed"},
 	// CONSTRUCTED: exercise the form and range logic only (no claim these occur in the field)
 	{"constructed", "", "empty command"},
 	{"constructed", "VOLUME:-50", "missing final ;"},
@@ -181,13 +183,27 @@ static const trx_case trx_cases[] = {
 	{"constructed", "SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;", 1, ""},
 };
 
-static bool report(const char *src, const char *in, int trx, const char *want,
+// tci_macro_frame_check(): the form only (RIGTCI_SEND_AS_WRITTEN=1 mode).
+static const tcase frame_cases[] = {
+	// SOURCED: spec CW_MACROS example (spec text line 2156): spaces pass the form check
+	{"spec", "CW_MACROS:0,TU RA6LH 599;", ""},
+	// CONSTRUCTED: form logic only (no claim these occur in the field)
+	{"constructed", "", "empty command"},
+	{"constructed", "VOLUME:-50", "missing final ;"},
+	{"constructed", "VOLUME:-50;DRIVE:0,20;", "one command per tag"},
+	{"constructed", "VOLUME:-50;;", "one command per tag"},
+	{"constructed", "VOLUME:-10.5;", ""},
+	{"constructed", "VOLUME;", ""},
+	{"constructed", "AGC_GAIN:1,60;", ""},
+	{"constructed", "TRX:0,true;", ""},
+	{"constructed", ";", ""},
+};
+
+static bool report(const char *src, const char *col, const char *in, const char *want,
                    const std::string &got)
 {
 	const bool ok = (got == want);
-	char t[16] = "";
-	if (trx != 9999) snprintf(t, sizeof(t), "trx %d", trx);
-	printf("%s  %-12s %-6s %-46s -> %s\n", ok ? "PASS" : "FAIL", src, t, in,
+	printf("%s  %-12s %-6s %-46s -> %s\n", ok ? "PASS" : "FAIL", src, col, in,
 	       got.empty() ? "(accepted)" : got.c_str());
 	if (!ok) printf("      wanted: %s\n", *want ? want : "(accepted)");
 	return ok;
@@ -198,11 +214,17 @@ int main()
 	int fails = 0, n = 0;
 	for (const tcase &c : cases) {
 		n++;
-		if (!report(c.src, c.in, 9999, c.want, tci_macro_check(c.in))) fails++;
+		if (!report(c.src, "", c.in, c.want, tci_macro_check(c.in))) fails++;
 	}
 	for (const trx_case &c : trx_cases) {
 		n++;
-		if (!report(c.src, c.in, c.trx, c.want, tci_macro_check(c.in, c.trx))) fails++;
+		char t[16];
+		snprintf(t, sizeof(t), "trx %d", c.trx);
+		if (!report(c.src, t, c.in, c.want, tci_macro_check(c.in, c.trx))) fails++;
+	}
+	for (const tcase &c : frame_cases) {
+		n++;
+		if (!report(c.src, "frame", c.in, c.want, tci_macro_frame_check(c.in))) fails++;
 	}
 	printf("%d cases, %d failed\n", n, fails);
 	return fails ? 1 : 0;

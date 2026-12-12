@@ -2514,17 +2514,21 @@ static void pFLRIG(std::string &s, size_t &i, size_t endbracket)
 	substitute(s, i, endbracket, "");
 }
 
+enum rigtci_outcome { RIGTCI_SENT, RIGTCI_SENT_UNCHECKED, RIGTCI_REFUSED };
+
 // One line about a <RIGTCI:> tag, in the receive pane and the event log
 // (Rig i/o source); a refusal also goes to the status bar. The receive-pane
 // line is the one always seen -- with fldigi's default settings the VU meter
 // hides the status bar and the Rig i/o log source is off. Written the way
 // postQueue() writes its notices.
-static void rigtci_report(const std::string &msg, bool refused)
+static void rigtci_report(const std::string &msg, rigtci_outcome outcome)
 {
-	if (refused) {
+	if (outcome == RIGTCI_REFUSED) {
 		LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
 		put_status(msg.c_str(), 10.0);
-	} else
+	} else if (outcome == RIGTCI_SENT_UNCHECKED)
+		LOG(debug::WARN_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+	else
 		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
 	const std::string line = msg + "\n";
 	if (active_modem->get_mode() == MODE_IFKP)
@@ -2552,10 +2556,23 @@ static bool rigtci_tag_at(const std::string &s, size_t p)
 	return false;
 }
 
+// RIGTCI_SEND_AS_WRITTEN=1 in fldigi's environment turns on the mode for
+// probing a TCI server: a tag is sent as written when TCI is connected and the
+// tag holds one command ending in ';'. Read once; not a saved setting.
+static bool rigtci_as_written()
+{
+	static const bool on = [] {
+		const char *e = getenv("RIGTCI_SEND_AS_WRITTEN");
+		return e && std::string(e) == "1";
+	}();
+	return on;
+}
+
 // <RIGTCI:CMD:args;> -- send one TCI 2.1 set command to the radio (#16).
-// The command is checked first (tci_macro.cxx); every outcome -- refused, not
-// connected, connection lost, or handed to the connection -- gets a line
-// from rigtci_report(). Runs when the macro is clicked.
+// The command is checked first (tci_macro.cxx; with RIGTCI_SEND_AS_WRITTEN=1
+// only its form); every outcome -- refused, not connected, connection lost,
+// or handed to the connection -- gets a line from rigtci_report(). Runs when
+// the macro is clicked.
 static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 {
 	if (within_exec) {
@@ -2570,7 +2587,23 @@ static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 	// The receiver count is known only while connected; offline it is left
 	// out and the "not connected" line below says why nothing was sent.
 	const bool tci_up = progdefaults.chkUSETCIis && tci_connected();
-	std::string why = tci_macro_check(cmd, tci_up ? tci_trx_count() : 0);
+	const int trx = tci_up ? tci_trx_count() : 0;
+
+	// As-written mode checks only the tag's form; what the full check says is
+	// kept and shown beside the send.
+	const bool as_written = rigtci_as_written();
+	static bool announced = false;
+	if (as_written && !announced) {
+		announced = true;
+		rigtci_report("RIGTCI: RIGTCI_SEND_AS_WRITTEN=1 -- tags are sent as written;"
+		              " only TCI connected and one command ending in ; are checked",
+		              RIGTCI_SENT_UNCHECKED);
+	}
+	std::string why = as_written ? tci_macro_frame_check(cmd)
+	                             : tci_macro_check(cmd, trx);
+	const std::string skipped =
+		(as_written && why.empty()) ? tci_macro_check(cmd, trx) : "";
+
 	if (!why.empty()) {
 		// The macro expander ends a tag at the first '>', so a '>' inside the
 		// command cuts it there and leaves the rest as macro text. Say so when
@@ -2584,13 +2617,18 @@ static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 				why += " -- a '>' inside the tag ends it, so the rest is left"
 				       " in the macro text";
 		}
-		rigtci_report("RIGTCI refused: " + why, true);
+		rigtci_report("RIGTCI refused: " + why, RIGTCI_REFUSED);
 	} else if (!tci_up)
-		rigtci_report("RIGTCI not sent, TCI not connected: " + cmd, true);
+		rigtci_report("RIGTCI not sent, TCI not connected: " + cmd, RIGTCI_REFUSED);
 	else if (!tci_send_checked(cmd))
-		rigtci_report("RIGTCI not sent, TCI connection lost: " + cmd, true);
+		rigtci_report("RIGTCI not sent, TCI connection lost: " + cmd, RIGTCI_REFUSED);
+	else if (as_written && !skipped.empty())
+		rigtci_report("RIGTCI sending as written: " + cmd +
+		              " -- strict mode refuses: " + skipped, RIGTCI_SENT_UNCHECKED);
+	else if (as_written)
+		rigtci_report("RIGTCI sending as written: " + cmd, RIGTCI_SENT);
 	else
-		rigtci_report("RIGTCI sending: " + cmd, false);
+		rigtci_report("RIGTCI sending: " + cmd, RIGTCI_SENT);
 	substitute(s, i, endbracket, "");
 }
 
@@ -2604,7 +2642,8 @@ static void pRIGTCInotQueued(std::string &s, size_t &i, size_t endbracket)
 		return;
 	}
 	rigtci_report("RIGTCI refused: " + s.substr(i, 2) + "RIGTCI:...> is not"
-	              " supported; <RIGTCI:...> runs when the button is clicked", true);
+	              " supported; <RIGTCI:...> runs when the button is clicked",
+	              RIGTCI_REFUSED);
 	substitute(s, i, endbracket, "");
 }
 

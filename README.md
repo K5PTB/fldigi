@@ -118,6 +118,17 @@ filter width, AGC gain or drive when you change mode:
   **Help → Event log** (tick **Rig i/o**; it is off by default). Commands still
   waiting to be sent when a TCI connection closes are logged there as
   "not sent".
+- **Testing a TCI server: `RIGTCI_SEND_AS_WRITTEN=1`.** When fldigi is started
+  with this environment variable (for example `RIGTCI_SEND_AS_WRITTEN=1 fldigi`
+  on Linux or macOS), a tag is sent as written whenever TCI is connected and
+  the tag holds one command ending in `;`. The command itself is not checked
+  (the list, the values, the receiver count, spaces), so any command can be
+  sent, including commands that make the radio transmit: use it only for
+  testing, into a dummy load. The queued forms stay refused. The first tag
+  shows a line saying the mode is on; each send shows
+  `RIGTCI sending as written: <command>`, and when the normal checks would
+  refuse the command, the reason follows. It is not a saved setting: started
+  without the variable, fldigi checks every tag.
 
 ## Reporting TCI issues — your help is appreciated
 

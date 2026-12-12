@@ -896,6 +896,18 @@ static void tci_queue(const std::string& txt)
 		LOG_DEBUG("PUSH: %s", txt.c_str());
 }
 
+// Logs every command still queued when a connection ends or is replaced:
+// those were never sent, and nothing else would say so. Caller holds
+// send_mutex. rx_smeter polls are left out, as in tci_queue().
+static void log_unsent(const char *why)
+{
+	if (!send_list) return;
+	for (std::list<std::string>::const_iterator it = send_list->begin();
+	     it != send_list->end(); ++it)
+		if (it->find("rx_smeter") == std::string::npos)
+			LOG_WARN("TCI: not sent (%s): %s", why, it->c_str());
+}
+
 static unsigned long mono_ms(void)
 {
 	struct timespec ts;
@@ -1033,6 +1045,7 @@ void tci_open(std::string address, std::string port)
 		guard_lock S(&send_mutex);
 		if (!send_list)
 			send_list = new std::list<std::string>;
+		log_unsent("queued on the previous connection");
 		send_list->clear();
 	}
 
@@ -1096,6 +1109,7 @@ void tci_close()
 	}
 
 	guard_lock S(&send_mutex);
+	log_unsent("connection closed");
 	delete send_list;
 	send_list = (std::list<std::string> *)0;
 }
@@ -1104,6 +1118,18 @@ void tci_send(std::string txt)
 {
 	guard_lock R(&run_mutex);
 	tci_queue(txt);
+}
+
+// As tci_send(), but says whether the command was handed to a live
+// connection. false = no connection or it has closed: nothing was queued.
+bool tci_send_checked(std::string txt)
+{
+	guard_lock R(&run_mutex);
+	if (!ws || ws->getReadyState() == WebSocket::CLOSED) return false;
+	guard_lock S(&send_mutex);
+	if (!send_list) return false;
+	send_list->push_back(txt);
+	return true;
 }
 
 // Unlocked, for the receiver thread's own loop condition: tci_loop() must

@@ -78,6 +78,7 @@ struct TciAudioHeader {
 extern void tci_open(std::string address, std::string port);
 extern void tci_close();
 extern void tci_send(std::string txt);
+extern bool tci_send_checked(std::string txt);
 extern bool tci_running();
 
 // ---------------------------------------------------------------------

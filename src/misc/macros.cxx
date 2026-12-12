@@ -66,6 +66,7 @@
 #include "fileselect.h"
 
 #include <ctime>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
@@ -2513,14 +2514,18 @@ static void pFLRIG(std::string &s, size_t &i, size_t endbracket)
 	substitute(s, i, endbracket, "");
 }
 
-// Tells the operator that a <RIGTCI:> tag sent nothing: status bar, receive
-// pane and event log. The receive-pane line is the one always seen -- with
-// fldigi's default settings the VU meter hides the status bar. Written the
-// way postQueue() writes its notices.
-static void rigtci_not_sent(const std::string &msg)
+// One line about a <RIGTCI:> tag, in the receive pane and the event log
+// (Rig i/o source); a refusal also goes to the status bar. The receive-pane
+// line is the one always seen -- with fldigi's default settings the VU meter
+// hides the status bar and the Rig i/o log source is off. Written the way
+// postQueue() writes its notices.
+static void rigtci_report(const std::string &msg, bool refused)
 {
-	LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
-	put_status(msg.c_str(), 10.0);
+	if (refused) {
+		LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+		put_status(msg.c_str(), 10.0);
+	} else
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
 	const std::string line = msg + "\n";
 	if (active_modem->get_mode() == MODE_IFKP)
 		ifkp_rx_text->addstr(line, FTextBase::CTRL);
@@ -2530,10 +2535,27 @@ static void rigtci_not_sent(const std::string &msg)
 		ReceiveText->addstr(line, FTextBase::CTRL);
 }
 
+// true if a macro tag starts at s[p]: '<', then a letter, '!' or '@', then
+// letters, digits, '+', '-' or '_', ending in ':' or '>' (<CALL>, <QSY+:...>).
+static bool rigtci_tag_at(const std::string &s, size_t p)
+{
+	if (p + 1 >= s.size() || s[p] != '<') return false;
+	const char c = s[p + 1];
+	if (!isupper((unsigned char)c) && c != '!' && c != '@') return false;
+	for (size_t q = p + 2; q < s.size(); q++) {
+		const char d = s[q];
+		if (d == ':' || d == '>') return true;
+		if (!isupper((unsigned char)d) && !isdigit((unsigned char)d) &&
+		    d != '+' && d != '-' && d != '_')
+			return false;
+	}
+	return false;
+}
+
 // <RIGTCI:CMD:args;> -- send one TCI 2.1 set command to the radio (#16).
-// The command is checked first (tci_macro.cxx); if it is refused, or TCI is
-// not connected, nothing is sent and rigtci_not_sent() says why.
-// Runs when the macro is clicked; there is no <!RIGTCI:> or <@RIGTCI:> form.
+// The command is checked first (tci_macro.cxx); every outcome -- refused, not
+// connected, connection lost, or handed to the connection -- gets a line
+// from rigtci_report(). Runs when the macro is clicked.
 static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 {
 	if (within_exec) {
@@ -2545,15 +2567,41 @@ static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 	const std::string cmd =
 		(endbracket > start) ? s.substr(start, endbracket - start) : "";
 
-	const std::string why = tci_macro_check(cmd);
-	if (!why.empty())
-		rigtci_not_sent("RIGTCI refused: " + why);
-	else if (!progdefaults.chkUSETCIis || !tci_connected())
-		rigtci_not_sent("RIGTCI not sent, TCI not connected: " + cmd);
-	else {
-		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "RIGTCI sent: %s", cmd.c_str());
-		tci_send(cmd);
+	std::string why = tci_macro_check(cmd);
+	if (!why.empty()) {
+		// The macro expander ends a tag at the first '>', so a '>' inside the
+		// command cuts it there and leaves the rest as macro text. Say so when
+		// the rest still holds the tag's real end, ";>", before any other tag.
+		if (cmd.empty() || cmd[cmd.size() - 1] != ';') {
+			const size_t real_end = s.find(";>", endbracket);
+			bool cut = (real_end != std::string::npos);
+			for (size_t p = endbracket + 1; cut && p < real_end; p++)
+				if (rigtci_tag_at(s, p)) cut = false;
+			if (cut)
+				why += " -- a '>' inside the tag ends it, so the rest is left"
+				       " in the macro text";
+		}
+		rigtci_report("RIGTCI refused: " + why, true);
+	} else if (!progdefaults.chkUSETCIis || !tci_connected())
+		rigtci_report("RIGTCI not sent, TCI not connected: " + cmd, true);
+	else if (!tci_send_checked(cmd))
+		rigtci_report("RIGTCI not sent, TCI connection lost: " + cmd, true);
+	else
+		rigtci_report("RIGTCI sending: " + cmd, false);
+	substitute(s, i, endbracket, "");
+}
+
+// <!RIGTCI:...> and <@RIGTCI:...> are not supported: RIGTCI runs only when
+// the button is clicked. Refuse with a line instead of leaving the text in
+// the macro, where it would be typed or transmitted.
+static void pRIGTCInotQueued(std::string &s, size_t &i, size_t endbracket)
+{
+	if (within_exec) {
+		substitute(s, i, endbracket, "");
+		return;
 	}
+	rigtci_report("RIGTCI refused: " + s.substr(i, 2) + "RIGTCI:...> is not"
+	              " supported; <RIGTCI:...> runs when the button is clicked", true);
 	substitute(s, i, endbracket, "");
 }
 
@@ -5194,6 +5242,7 @@ static const MTAGS mtags[] = {
 	{"<!TXATTEN:",	pTxQueTXATTEN},
 	{"<!RIGCAT:",	pTxQueRIGCAT},
 	{"<!FLRIG:",	pTxQueFLRIG},
+	{"<!RIGTCI:",	pRIGTCInotQueued},
 	{"<!PUSH",		pTxQuePUSH},
 	{"<!POP>",		pTxQuePOP},
 	{"<!DIGI>",		pTxDIGI},
@@ -5204,6 +5253,7 @@ static const MTAGS mtags[] = {
 	{"<@MODEM:",	pRxQueMODEM},
 	{"<@RIGCAT:",	pRxQueRIGCAT},
 	{"<@FLRIG:",	pRxQueFLRIG},
+	{"<@RIGTCI:",	pRIGTCInotQueued},
 	{"<@GOFREQ:",	pRxQueGOFREQ},
 	{"<@GOHOME>",	pRxQueGOHOME},
 	{"<@RIGMODE:",	pRxQueRIGMODE},

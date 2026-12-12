@@ -95,12 +95,22 @@ filter width, AGC gain or drive when you change mode:
 - **Receiver numbers are sent as written.** TCI counts from 0: receiver 0 is
   RX1, receiver 1 is RX2. They do not follow the receiver chosen under
   **Rig Control → TCI → Rig**.
-- **The command is sent when the macro button is clicked.**
+- **The command is sent when the macro button is clicked.** The queued forms
+  other rig tags have, `<!RIGTCI:…>` and `<@RIGTCI:…>`, are refused with a
+  message.
+- **Every outcome shows in the receive pane:** `RIGTCI sending: <command>` when
+  the command is handed to the TCI connection, or the reason nothing was sent.
 - **If a command is refused, nothing is sent.** That happens for any other
   command, a read form (such as `VOLUME;`), a value outside the range above,
-  more than one command, a missing final `;`, or when TCI is not connected.
-  The reason is shown in the receive pane and the status bar, and logged under
-  **Rig control** in **Help → Event log**.
+  more than one command, a missing final `;`, or when TCI is not connected or
+  its connection has just closed. A refusal also goes to the status bar
+  (visible when the VU meter is hidden).
+- **A `>` inside the tag ends it:** fldigi's macro tags end at the first `>`,
+  so the rest of the command is left in the macro text. The refusal says so.
+- **Event log:** the same lines are logged under the **Rig i/o** source in
+  **Help → Event log** (tick **Rig i/o**; it is off by default). Commands still
+  waiting to be sent when a TCI connection closes are logged there as
+  "not sent".
 
 ## Reporting TCI issues — your help is appreciated
 

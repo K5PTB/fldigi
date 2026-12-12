@@ -48,7 +48,8 @@ enum value_kind {
 	V_BOOL,      // true / false
 	V_WORD,      // one of a list of words, any case
 	V_NAME,      // one word of letters and digits, any case (a mode name)
-	V_TEXT       // any text (not empty, no spaces, ',' or ';')
+	V_TEXT,      // any text (not empty, no spaces, ',' or ';')
+	V_CWTEXT     // CW text: printable ASCII, spaces allowed (see cw_text_check)
 };
 
 struct value_rule {
@@ -66,6 +67,13 @@ const char *const agc_modes[] = { "NORMAL", "FAST", "OFF", 0 };
 // micPC ... ecoder2 ... If an argument is absent, the signal is taken from
 // the microphone."
 const char *const trx_sources[] = { "TCI", "MIC1", "MIC2", "MICPC", "ECODER2", 0 };
+
+// Characters refused in CW text. ':' ',' ';' separate TCI commands and values;
+// the specification writes them in text as '^' '~' '*' ("converted back in the
+// TCI server"). '^' '~' '*' '#' '%' '{' '}' and '`' are refused as well: sent
+// through AetherSDR, a FLEX-8400 keys nothing for them and, when one is the last
+// character ('{' anywhere), stays in transmit with no carrier.
+const char cw_text_refused[] = ":,;^~*#%{}`";
 
 // read_args for a command that has no read form (SPOT, KEYER, ...).
 const size_t NO_READ = (size_t)-1;
@@ -285,12 +293,42 @@ const allowed_cmd allowed[] = {
 	{ "CW_TERMINAL", NO_READ, 2, {
 		{ V_RX, 0, 0, "transceiver", 0 },
 		{ V_BOOL, 0, 0, "state", 0 } } },
+	// ---- CW text (batch 3c). These make the radio transmit.
+	// CW_MACROS:tN,text;  "|SK|" joins letters into one sign, '<' lowers the
+	// speed by 5 WPM ('>' raises it, but a '>' ends a fldigi tag).
+	{ "CW_MACROS", NO_READ, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_CWTEXT, 0, 0, "CW text", 0 } } },
+	// CW_MSG:tN,prefix,callsign,suffix;  the parts are joined with single
+	// spaces; prefix "_" = none; "RA6LH$2" sends the callsign twice. The
+	// one-value form CW_MSG:callsign; (a correction while the callsign is still
+	// waiting to be sent) is not allowed: a button cannot know that moment.
+	{ "CW_MSG", NO_READ, 4, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_CWTEXT, 0, 0, "prefix", 0 },
+		{ V_CWTEXT, 0, 0, "callsign", 0 },
+		{ V_CWTEXT, 0, 0, "suffix", 0 } } },
 };
 
 // Set values that may be left out at the end: TRX's source ("If an
 // argument is absent, the signal is taken from the microphone.").
 struct optional_tail { const char *name; size_t count; };
 const optional_tail optional_tails[] = { { "TRX", 1 } };
+
+// Spaces are allowed only in a command that carries CW text.
+bool takes_cw_text(const allowed_cmd &a)
+{
+	for (size_t i = 0; i < a.set_args && i < 5; i++)
+		if (a.rule[i].kind == V_CWTEXT) return true;
+	return false;
+}
+
+const allowed_cmd *find_allowed(const std::string &name)
+{
+	for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
+		if (name == allowed[i].name) return &allowed[i];
+	return 0;
+}
 
 size_t optional_count(const char *name)
 {
@@ -387,6 +425,21 @@ std::string check_value(const std::string &name, const value_rule &r,
 	case V_TEXT:
 		// Empty values, spaces, ',' and ';' are refused before this point.
 		break;
+	case V_CWTEXT: {
+		if (v.find_first_not_of(' ') == std::string::npos)
+			return name + ": " + r.what + " is empty";
+		for (size_t i = 0; i < v.size(); i++) {
+			const unsigned char c = (unsigned char)v[i];
+			if (c < 0x20 || c > 0x7E)
+				return name + ": " + r.what + " may hold only plain ASCII letters,"
+				       " digits, spaces and signs";
+			for (const char *x = cw_text_refused; *x; x++)
+				if ((char)c == *x)
+					return name + ": " + r.what + " cannot hold '" +
+					       std::string(1, (char)c) + "'";
+		}
+		break;
+	}
 	}
 	return "";
 }
@@ -408,9 +461,14 @@ std::string tci_macro_check(const std::string &cmd, int trx_count)
 {
 	if (cmd.empty())
 		return "empty command";
-	for (size_t i = 0; i < cmd.size(); i++)
-		if (isspace((unsigned char)cmd[i]))
-			return "spaces are not allowed";
+	// Spaces are allowed only inside CW text: look the command up first.
+	const size_t name_end = cmd.find_first_of(":;");
+	const allowed_cmd *by_name =
+		find_allowed(upper(cmd.substr(0, name_end == std::string::npos ? cmd.size() : name_end)));
+	if (!by_name || !takes_cw_text(*by_name))
+		for (size_t i = 0; i < cmd.size(); i++)
+			if (isspace((unsigned char)cmd[i]))
+				return "spaces are not allowed";
 	const std::string frame = tci_macro_frame_check(cmd);
 	if (!frame.empty())
 		return frame;
@@ -422,9 +480,7 @@ std::string tci_macro_check(const std::string &cmd, int trx_count)
 	if (name.empty())
 		return "missing command name";
 
-	const allowed_cmd *a = 0;
-	for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); i++)
-		if (name == allowed[i].name) { a = &allowed[i]; break; }
+	const allowed_cmd *a = find_allowed(name);
 	if (!a)
 		return name + " is not allowed";
 
@@ -445,6 +501,10 @@ std::string tci_macro_check(const std::string &cmd, int trx_count)
 		if (args[i].empty()) return name + ": empty value";
 	if (args.size() == a->read_args)
 		return cmd + " is a read, not a set";
+	// A ',' inside CW text would split it into more values.
+	if (args.size() > a->set_args && a->set_args > 0 &&
+	    a->rule[a->set_args - 1].kind == V_CWTEXT)
+		return name + ": " + a->rule[a->set_args - 1].what + " cannot hold ','";
 	const size_t optional = optional_count(a->name);
 	if (args.size() > a->set_args || args.size() + optional < a->set_args) {
 		char buf[32];

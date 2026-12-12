@@ -54,8 +54,8 @@ static const tcase cases[] = {
 	{"spec", "RX_FILTER_BAND:0,30,2700;", ""},
 	{"spec", "RX_FILTER_BAND:1,-2900,-70;", ""},
 	{"spec", "RX_FILTER_BAND:0;", "RX_FILTER_BAND:0; is a read, not a set"},
-	// SOURCED: spec CW_MACROS example (spec text line 2156); strict mode refuses its spaces
-	{"spec", "CW_MACROS:0,TU RA6LH 599;", "spaces are not allowed"},
+	// SOURCED: spec CW_MACROS example (spec text line 2156); spaces are allowed in CW text
+	{"spec", "CW_MACROS:0,TU RA6LH 599;", ""},
 	// CONSTRUCTED: exercise the form and range logic only (no claim these occur in the field)
 	{"constructed", "", "empty command"},
 	{"constructed", "VOLUME:-50", "missing final ;"},
@@ -93,7 +93,7 @@ static const tcase cases[] = {
 	{"constructed", "DRIVE:0,20.5;", "DRIVE: drive must be a whole number"},
 	{"constructed", "DRIVE:0,20,5;", "DRIVE needs 2 values"},
 	{"constructed", "DRIVE:99999999999999999999,20;", "DRIVE: transceiver must be a whole number, 0 or more"},
-	{"constructed", "CW_MACROS:0,CQ;", "CW_MACROS is not allowed"},
+	{"constructed", "CALLSIGN_SEND:RA6LH;", "CALLSIGN_SEND is not allowed"},
 	{"constructed", "IQ_START:0;", "IQ_START is not allowed"},
 	{"constructed", "MON_VOLUME:-61;", "MON_VOLUME: monitor volume -61 is outside -60..0"},
 	{"constructed", "MON_VOLUME:1;", "MON_VOLUME: monitor volume 1 is outside -60..0"},
@@ -292,6 +292,45 @@ static const tcase cases[] = {
 	{"constructed", "cw_macros_stop;", ""},
 	{"constructed", "CW_TERMINAL:0;", "CW_TERMINAL needs 2 values"},
 	{"constructed", "CW_TERMINAL:0,false;", ""},
+	// SOURCED: TCI Protocol 2.1.pdf, batch 3c (CW text); number = line in the spec text
+	{"spec280", "cw_macros:0,TU RA6LH 599;", ""},
+	{"spec293", "cw_macros:0,>TU <RA6LH >>599 004 |SK|;", ""},
+	{"spec337", "cw_msg:0,TU,RA6LH,599 004;", ""},
+	{"spec346", "cw_msg:0,TU,RA6LH$2,599 004;", ""},
+	{"spec354", "cw_msg:0,_,RA6$2,599 004;", ""},
+	{"spec355", "cw_msg:RA6L;", "CW_MSG needs 4 values"},
+	{"spec2172", "CW_MSG:0,TU,RA6LH,599 004;", ""},
+	{"spec2178", "CW_MSG:RA6LH;", "CW_MSG needs 4 values"},
+	// CONSTRUCTED: form and character logic only (no claim these occur in the field)
+	{"constructed", "CW_MACROS:0,TEST;", ""},
+	{"constructed", "CW_MACROS:0,cq de test k;", ""},
+	{"constructed", "CW_MACROS:0,VA |SK|;", ""},
+	{"constructed", "CW_MACROS:0, TEST ;", ""},
+	{"constructed", "CW_MACROS:0,! \"$&'()+-./=?@_[\\]<|;", ""},
+	{"constructed", "CW_MACROS:0,TU^;", "CW_MACROS: CW text cannot hold '^'"},
+	{"constructed", "CW_MACROS:0,TU~;", "CW_MACROS: CW text cannot hold '~'"},
+	{"constructed", "CW_MACROS:0,TU*;", "CW_MACROS: CW text cannot hold '*'"},
+	{"constructed", "CW_MACROS:0,TEST#;", "CW_MACROS: CW text cannot hold '#'"},
+	{"constructed", "CW_MACROS:0,TEST%;", "CW_MACROS: CW text cannot hold '%'"},
+	{"constructed", "CW_MACROS:0,E{E K;", "CW_MACROS: CW text cannot hold '{'"},
+	{"constructed", "CW_MACROS:0,TEST};", "CW_MACROS: CW text cannot hold '}'"},
+	{"constructed", "CW_MACROS:0,TEST`;", "CW_MACROS: CW text cannot hold '`'"},
+	{"constructed", "CW_MACROS:0,RST: 599;", "CW_MACROS: CW text cannot hold ':'"},
+	{"constructed", "CW_MACROS:0,TU, 599;", "CW_MACROS: CW text cannot hold ','"},
+	{"constructed", "CW_MACROS:0,TU; 599;", "one command per tag"},
+	{"constructed", "CW_MACROS:0,T\xc3\x9c;", "CW_MACROS: CW text may hold only plain ASCII letters, digits, spaces and signs"},
+	{"constructed", "CW_MACROS:0,TU\t599;", "CW_MACROS: CW text may hold only plain ASCII letters, digits, spaces and signs"},
+	{"constructed", "CW_MACROS:0,   ;", "CW_MACROS: CW text is empty"},
+	{"constructed", "CW_MACROS:0,;", "CW_MACROS: empty value"},
+	{"constructed", "CW_MACROS:0;", "CW_MACROS needs 2 values"},
+	{"constructed", "CW_MACROS: 0,TEST;", "CW_MACROS: transceiver must be a whole number, 0 or more"},
+	{"constructed", "CW_MACROS :0,TEST;", "spaces are not allowed"},
+	{"constructed", "VOLUME: -10;", "spaces are not allowed"},
+	{"constructed", "CW_MACROS_STOP ;", "spaces are not allowed"},
+	{"constructed", "CW_MSG:0,TU,RA6LH,599, 004;", "CW_MSG: suffix cannot hold ','"},
+	{"constructed", "CW_MSG:0,TU,RA6LH#,599;", "CW_MSG: callsign cannot hold '#'"},
+	{"constructed", "CW_MSG:0, ,RA6LH,599;", "CW_MSG: prefix is empty"},
+	{"constructed", "CW_MSG:0,TU,RA6LH;", "CW_MSG needs 4 values"},
 };
 
 // Receiver / transceiver numbers against the count the server reports
@@ -333,6 +372,9 @@ static const trx_case trx_cases[] = {
 	{"constructed", "KEYER:1,true,0;", 1, "KEYER: transceiver 1 is outside 0..0 (the server reports 1 transceiver)"},
 	{"constructed", "CW_TERMINAL:1,true;", 1, "CW_TERMINAL: transceiver 1 is outside 0..0 (the server reports 1 transceiver)"},
 	{"constructed", "CW_MACROS_STOP;", 1, ""},
+	{"constructed", "CW_MACROS:1,TEST;", 1, "CW_MACROS: transceiver 1 is outside 0..0 (the server reports 1 transceiver)"},
+	{"constructed", "CW_MACROS:1,TEST;", 2, ""},
+	{"constructed", "CW_MSG:1,TU,RA6LH,599;", 1, "CW_MSG: transceiver 1 is outside 0..0 (the server reports 1 transceiver)"},
 };
 
 // tci_macro_frame_check(): the form only (RIGTCI_SEND_AS_WRITTEN=1 mode).

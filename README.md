@@ -132,12 +132,27 @@ filter width, AGC gain or drive when you change mode:
   | `KEYER` | `KEYER:transceiver,state,ms;` | CW key pressed (`true`) or released (`false`); ms = how long the state this event ends lasted (all three values needed; CW mode only) |
   | `CW_MACROS_STOP` | `CW_MACROS_STOP;` | stops CW text the radio is sending |
   | `CW_TERMINAL` | `CW_TERMINAL:transceiver,state;` | terminal mode: the radio stays in transmit after CW text |
+  | `CW_MACROS` | `CW_MACROS:transceiver,text;` | CW text sent by the radio's own keyer, for example `<RIGTCI:CW_MACROS:0,TU 599;>` |
+  | `CW_MSG` | `CW_MSG:transceiver,prefix,callsign,suffix;` | prefix, callsign and suffix, joined with spaces by the radio; prefix `_` = none |
 
   `TRX`, `TUNE` and a `KEYER` press stay on until a button sends the same
   command with `false`: make them in pairs, for example `TUNE ON`
   (`<RIGTCI:TUNE:0,true;>`) and `TUNE OFF` (`<RIGTCI:TUNE:0,false;>`).
   fldigi's own T/R button does not show a transmit started this way: fldigi
   does not follow the radio's transmit reports.
+
+  CW text (`CW_MACROS`, `CW_MSG`) may hold spaces, letters, digits and signs.
+  `|SK|` joins letters into one sign and `<` lowers the speed (the
+  specification's text rules; a `>` cannot be written, it ends the tag). The
+  text is fixed: a tag cannot hold another tag such as `<CALL>`. These
+  characters are refused: `:` `,` `;` (TCI uses them to separate commands and
+  values; the specification writes them as `^` `~` `*`), and `^` `~` `*` `#`
+  `%` `{` `}` and the backtick (a FLEX-8400 driven through AetherSDR keys
+  nothing for them and, as the last character, or `{` anywhere, stays in
+  transmit with no carrier). The one-value `CW_MSG:callsign;` (correcting a
+  callsign not yet sent) is not allowed in a macro. For normal CW operating,
+  fldigi's CW mode is the way to send; these commands are for the radio's own
+  keyer.
 - **Levels are whole numbers:** `VOLUME:-12;`, not `VOLUME:-12.5;`.
 
 - **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's

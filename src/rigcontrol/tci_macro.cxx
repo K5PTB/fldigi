@@ -62,7 +62,12 @@ struct value_rule {
 // a set value does not matter. An unknown mode is ignored."
 const char *const agc_modes[] = { "NORMAL", "FAST", "OFF", 0 };
 
-// read_args for a command that has no read form (SPOT).
+// TRX arg3: "tci - take signal from TCI audio stream. mic1 ... mic2 ...
+// micPC ... ecoder2 ... If an argument is absent, the signal is taken from
+// the microphone."
+const char *const trx_sources[] = { "TCI", "MIC1", "MIC2", "MICPC", "ECODER2", 0 };
+
+// read_args for a command that has no read form (SPOT, KEYER, ...).
 const size_t NO_READ = (size_t)-1;
 
 struct allowed_cmd {
@@ -73,7 +78,8 @@ struct allowed_cmd {
 };
 
 // TCI Protocol 2.1, sections 4.2 "Bidirectional Control Commands" and
-// 4.3 "Unidirectional Control Commands" (SPOT). A logical value is written
+// 4.3 "Unidirectional Control Commands" (SPOT, KEYER, CW_MACROS_STOP,
+// CW_TERMINAL). A logical value is written
 // true or false, as in the specification's examples. Levels in dB are whole
 // numbers here: section 4.7, note 4, "Frequencies and levels are returned as
 // integers"; a decimal point would also depend on the locale.
@@ -253,7 +259,45 @@ const allowed_cmd allowed[] = {
 	// Read: CW_MACROS_DELAY;
 	{ "CW_MACROS_DELAY", 0, 1, {
 		{ V_INTEGER, 10, 1000, "CW macros delay", 0 } } },
+	// ---- Keying without text (batch 3b). These make the radio transmit.
+	// TRX, TUNE and a KEYER press stay on until their own "false" arrives.
+	// TRX:tN,state[,source];  transmit on / off; source optional (see
+	// trx_sources). Read: TRX:tN;
+	{ "TRX", 1, 3, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 },
+		{ V_WORD, 0, 0, "signal source", trx_sources } } },
+	// TUNE:tN,state;  Tune mode on / off. Read: TUNE:tN;
+	{ "TUNE", 1, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
+	// KEYER:tN,state,ms;  CW key pressed (true) / released (false); ms = how
+	// long the state that this event ends lasted. "All three arguments are
+	// mandatory." "Works in CW mode only." No read form; no range given.
+	{ "KEYER", NO_READ, 3, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "key state", 0 },
+		{ V_INDEX, 0, 0, "duration (ms)", 0 } } },
+	// CW_MACROS_STOP;  "Immediate stop of CW transmission." No values.
+	{ "CW_MACROS_STOP", NO_READ, 0, { } },
+	// CW_TERMINAL:tN,state;  terminal mode: "the transceiver stays in TX
+	// after the macro has been sent." "Both arguments are mandatory."
+	{ "CW_TERMINAL", NO_READ, 2, {
+		{ V_RX, 0, 0, "transceiver", 0 },
+		{ V_BOOL, 0, 0, "state", 0 } } },
 };
+
+// Set values that may be left out at the end: TRX's source ("If an
+// argument is absent, the signal is taken from the microphone.").
+struct optional_tail { const char *name; size_t count; };
+const optional_tail optional_tails[] = { { "TRX", 1 } };
+
+size_t optional_count(const char *name)
+{
+	for (size_t i = 0; i < sizeof(optional_tails) / sizeof(optional_tails[0]); i++)
+		if (std::string(name) == optional_tails[i].name) return optional_tails[i].count;
+	return 0;
+}
 
 std::string upper(std::string s)
 {
@@ -401,10 +445,16 @@ std::string tci_macro_check(const std::string &cmd, int trx_count)
 		if (args[i].empty()) return name + ": empty value";
 	if (args.size() == a->read_args)
 		return cmd + " is a read, not a set";
-	if (args.size() != a->set_args) {
-		char buf[16];
-		snprintf(buf, sizeof(buf), "%u", (unsigned)a->set_args);
-		return name + " needs " + buf + (a->set_args == 1 ? " value" : " values");
+	const size_t optional = optional_count(a->name);
+	if (args.size() > a->set_args || args.size() + optional < a->set_args) {
+		char buf[32];
+		if (optional)
+			snprintf(buf, sizeof(buf), "%u or %u values",
+			         (unsigned)(a->set_args - optional), (unsigned)a->set_args);
+		else
+			snprintf(buf, sizeof(buf), "%u %s", (unsigned)a->set_args,
+			         a->set_args == 1 ? "value" : "values");
+		return name + " needs " + buf;
 	}
 	for (size_t i = 0; i < args.size(); i++) {
 		const std::string why = check_value(name, a->rule[i], args[i], trx_count);

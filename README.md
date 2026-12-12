@@ -122,6 +122,22 @@ filter width, AGC gain or drive when you change mode:
   current state. `XIT_…`,
   `SPLIT_ENABLE` and the CW speed and delay change transmit settings; none of
   them makes the radio transmit.
+- **Also allowed: commands that make the radio transmit (set forms only).**
+  Try them into a dummy load first.
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `TRX` | `TRX:transceiver,state;` or `TRX:transceiver,state,source;` | transmit on or off; source `tci`, `mic1`, `mic2`, `micpc` or `ecoder2` (without it, the microphone) |
+  | `TUNE` | `TUNE:transceiver,state;` | Tune carrier on or off |
+  | `KEYER` | `KEYER:transceiver,state,ms;` | CW key pressed (`true`) or released (`false`); ms = how long the state this event ends lasted (all three values needed; CW mode only) |
+  | `CW_MACROS_STOP` | `CW_MACROS_STOP;` | stops CW text the radio is sending |
+  | `CW_TERMINAL` | `CW_TERMINAL:transceiver,state;` | terminal mode: the radio stays in transmit after CW text |
+
+  `TRX`, `TUNE` and a `KEYER` press stay on until a button sends the same
+  command with `false`: make them in pairs, for example `TUNE ON`
+  (`<RIGTCI:TUNE:0,true;>`) and `TUNE OFF` (`<RIGTCI:TUNE:0,false;>`).
+  fldigi's own T/R button does not show a transmit started this way: fldigi
+  does not follow the radio's transmit reports.
 - **Levels are whole numbers:** `VOLUME:-12;`, not `VOLUME:-12.5;`.
 
 - **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's

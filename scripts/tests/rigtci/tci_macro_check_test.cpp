@@ -1,0 +1,167 @@
+// ----------------------------------------------------------------------------
+// tci_macro_check_test.cpp  --  test of tci_macro_check() (<RIGTCI:...> tags)
+//
+// Copyright (C) 2026
+//		Jeff Skerker, KM6LFY
+//
+// This file is part of fldigi.
+//
+// Fldigi is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Fldigi is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with fldigi.  If not, see <http://www.gnu.org/licenses/>.
+// ----------------------------------------------------------------------------
+
+// Build and run: scripts/tests/rigtci/run.sh (not part of "make check").
+// Every case names its source: "thomas" = K5PTB/fldigi#16 comments, "spec" =
+// TCI Protocol 2.1 examples, "esdr3" / "aether" = mode names those servers
+// list, "constructed" = made up to exercise one rule.
+#include <cstdio>
+#include <string>
+#include "tci_macro.h"
+
+struct tcase { const char *src; const char *in; const char *want; };  // want "" = accepted
+
+static const tcase cases[] = {
+	// SOURCED: Thomas DF8JK, K5PTB/fldigi#16 comment 7511704048 (2026-12-08), quotes removed (Q3)
+	{"thomas", "VOLUME:-50;", ""},
+	{"thomas", "MON_VOLUME:-60;", ""},
+	{"thomas", "MON_ENABLE:true;", ""},
+	{"thomas", "AGC_GAIN:0,75;", ""},
+	{"thomas", "AGC_MODE:0,normal;", ""},
+	{"thomas", "DRIVE:0,20;", ""},
+	// SOURCED: TCI Protocol 2.1.pdf (ExpertSDR3/TCI, sha256 e6083398...c074), "Example" rows
+	{"spec", "VOLUME:-12;", ""},
+	{"spec", "VOLUME;", "VOLUME; is a read, not a set"},
+	{"spec", "MON_ENABLE;", "MON_ENABLE; is a read, not a set"},
+	{"spec", "MON_VOLUME:-12;", ""},
+	{"spec", "MON_VOLUME;", "MON_VOLUME; is a read, not a set"},
+	{"spec", "AGC_MODE:0,normal;", ""},
+	{"spec", "AGC_MODE:1;", "AGC_MODE:1; is a read, not a set"},
+	{"spec", "AGC_GAIN:0,87;", ""},
+	{"spec", "AGC_GAIN:1;", "AGC_GAIN:1; is a read, not a set"},
+	{"spec", "DRIVE:0,30;", ""},
+	{"spec", "DRIVE:0,75;", ""},
+	{"spec", "DRIVE:1;", "DRIVE:1; is a read, not a set"},
+	{"spec", "RX_FILTER_BAND:0,30,2700;", ""},
+	{"spec", "RX_FILTER_BAND:1,-2900,-70;", ""},
+	{"spec", "RX_FILTER_BAND:0;", "RX_FILTER_BAND:0; is a read, not a set"},
+	// CONSTRUCTED: exercise the form and range logic only (no claim these occur in the field)
+	{"constructed", "", "empty command"},
+	{"constructed", "VOLUME:-50", "missing final ;"},
+	{"constructed", "VOLUME:-50;DRIVE:0,20;", "one command per tag"},
+	{"constructed", "VOLUME:-50;;", "one command per tag"},
+	{"constructed", "VOLUME: -50;", "spaces are not allowed"},
+	{"constructed", ";", "missing command name"},
+	{"constructed", ":-50;", "missing command name"},
+	{"constructed", "volume:-50;", ""},
+	{"constructed", "VOLUME:-60;", ""},
+	{"constructed", "VOLUME:0;", ""},
+	{"constructed", "VOLUME:-12.5;", ""},
+	{"constructed", "VOLUME:-80;", "VOLUME: volume -80 is outside -60..0"},
+	{"constructed", "VOLUME:5;", "VOLUME: volume 5 is outside -60..0"},
+	{"constructed", "VOLUME:-.5;", "VOLUME: volume must be a number"},
+	{"constructed", "VOLUME:abc;", "VOLUME: volume must be a number"},
+	{"constructed", "VOLUME:;", "VOLUME: empty value"},
+	{"constructed", "VOLUME:-50,1;", "VOLUME needs 1 value"},
+	{"constructed", "MON_ENABLE:TRUE;", ""},
+	{"constructed", "MON_ENABLE:false;", ""},
+	{"constructed", "MON_ENABLE:yes;", "MON_ENABLE: monitor state must be true or false"},
+	{"constructed", "AGC_GAIN:;", "AGC_GAIN: empty value"},
+	{"constructed", "AGC_GAIN:0,;", "AGC_GAIN: empty value"},
+	{"constructed", "AGC_GAIN:0,-20;", ""},
+	{"constructed", "AGC_GAIN:0,120;", ""},
+	{"constructed", "AGC_GAIN:0,121;", "AGC_GAIN: AGC gain 121 is outside -20..120"},
+	{"constructed", "AGC_GAIN:-1,50;", "AGC_GAIN: receiver must be a whole number, 0 or more"},
+	{"constructed", "DRIVE:0,0;", ""},
+	{"constructed", "DRIVE:0,100;", ""},
+	{"constructed", "DRIVE:0,101;", "DRIVE: drive 101 is outside 0..100"},
+	{"constructed", "DRIVE:0,-1;", "DRIVE: drive -1 is outside 0..100"},
+	{"constructed", "DRIVE:0,20.5;", "DRIVE: drive must be a whole number"},
+	{"constructed", "DRIVE:0,20,5;", "DRIVE needs 2 values"},
+	{"constructed", "DRIVE:99999999999999999999,20;", "DRIVE: transceiver must be a whole number, 0 or more"},
+	{"constructed", "TRX:0,true;", "TRX is not allowed"},
+	{"constructed", "SQL_ENABLE:0,true;", "SQL_ENABLE is not allowed"},
+	{"constructed", "MON_VOLUME:-61;", "MON_VOLUME: monitor volume -61 is outside -60..0"},
+	{"constructed", "MON_VOLUME:1;", "MON_VOLUME: monitor volume 1 is outside -60..0"},
+	{"constructed", "AGC_MODE:0,FAST;", ""},
+	{"constructed", "agc_mode:0,Off;", ""},
+	{"constructed", "AGC_MODE:0,slow;", "AGC_MODE: AGC mode must be normal, fast or off"},
+	{"constructed", "AGC_MODE:0,;", "AGC_MODE: empty value"},
+	{"constructed", "AGC_MODE:0,fast,1;", "AGC_MODE needs 2 values"},
+	{"constructed", "RX_FILTER_BAND:0,30;", "RX_FILTER_BAND needs 3 values"},
+	{"constructed", "RX_FILTER_BAND:0,30,2700.5;", "RX_FILTER_BAND: upper filter edge must be a whole number (Hz)"},
+	{"constructed", "RX_FILTER_BAND:x,30,2700;", "RX_FILTER_BAND: receiver must be a whole number, 0 or more"},
+	// ---- batch 2 (2026-12-11): TUNE_DRIVE, VFO, MODULATION, SPOT, asked for by Thomas DF8JK,
+	// K5PTB/fldigi#16 comment 7582507648 (2026-12-10; forms only, "arg1,arg2" -- no values given)
+	// SOURCED: TCI Protocol 2.1.pdf "Example" rows
+	{"spec", "TUNE_DRIVE:0,30;", ""},
+	{"spec", "TUNE_DRIVE:0,75;", ""},
+	{"spec", "TUNE_DRIVE:1;", "TUNE_DRIVE:1; is a read, not a set"},
+	{"spec", "VFO:0,1,7100000;", ""},
+	{"spec", "VFO:1,0,14250000;", ""},
+	{"spec", "VFO:0,1;", "VFO:0,1; is a read, not a set"},
+	{"spec", "MODULATION:0,LSB;", ""},
+	{"spec", "MODULATION:1;", "MODULATION:1; is a read, not a set"},
+	{"spec", "MODULATION:1,NFM;", ""},
+	// SOURCED: spec SPOT example; the PDF table wraps the colour over two lines ("167116" / "80")
+	{"spec", "SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;", ""},
+	// SOURCED: mode names the servers list. ExpertSDR3 2.0.2 IQ Player, fldigi XML-RPC
+	// rig.get_modes 2026-12-11 06:28Z (Linux); AetherSDR TciProtocol.cpp:397 (main 213cafd0c)
+	{"esdr3", "MODULATION:0,NAVTEX;", ""},
+	{"esdr3", "MODULATION:0,FT8;", ""},
+	{"esdr3", "MODULATION:0,JT65;", ""},
+	{"aether", "MODULATION:0,cwr;", ""},
+	// CONSTRUCTED: form and range logic only (no claim these occur in the field)
+	{"constructed", "TUNE_DRIVE:0,100;", ""},
+	{"constructed", "TUNE_DRIVE:0,101;", "TUNE_DRIVE: tune drive 101 is outside 0..100"},
+	{"constructed", "TUNE_DRIVE:0,-1;", "TUNE_DRIVE: tune drive -1 is outside 0..100"},
+	{"constructed", "vfo:0,0,14074000;", ""},
+	{"constructed", "VFO:0,2,7100000;", "VFO: channel 2 is outside 0..1"},
+	{"constructed", "VFO:0,-1,7100000;", "VFO: channel -1 is outside 0..1"},
+	{"constructed", "VFO:0,1,-7100000;", "VFO: frequency must be a whole number, 0 or more"},
+	{"constructed", "VFO:0,1,7100000.5;", "VFO: frequency must be a whole number, 0 or more"},
+	{"constructed", "VFO:0,1,99999999999999999999;", "VFO: frequency must be a whole number, 0 or more"},
+	{"constructed", "VFO:0,,7100000;", "VFO: empty value"},
+	{"constructed", "VFO:0,1,7100000,1;", "VFO needs 3 values"},
+	{"constructed", "MODULATION:0,usb;", ""},
+	{"constructed", "MODULATION:0,DIG-U;", "MODULATION: mode must be letters and digits"},
+	{"constructed", "MODULATION:0,;", "MODULATION: empty value"},
+	{"constructed", "MODULATION:x,USB;", "MODULATION: receiver must be a whole number, 0 or more"},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,0,ANY_TEXT;", ""},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,4294967295,ANY_TEXT;", ""},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,4294967296,ANY_TEXT;", "SPOT: colour 4294967296 is outside 0..4294967295"},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,-1,ANY_TEXT;", "SPOT: colour -1 is outside 0..4294967295"},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,FF0000,ANY_TEXT;", "SPOT: colour must be a whole number"},
+	{"constructed", "SPOT:RN6LHF,CW,7.1,16711680,ANY_TEXT;", "SPOT: frequency must be a whole number, 0 or more"},
+	{"constructed", "SPOT:RN6LHF,,7100000,16711680,ANY_TEXT;", "SPOT: empty value"},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,16711680;", "SPOT needs 5 values"},
+	{"constructed", "SPOT;", "SPOT needs 5 values"},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,16711680,ANY TEXT;", "spaces are not allowed"},
+	{"constructed", "SPOT_DELETE:RN6LHF;", "SPOT_DELETE is not allowed"},
+	{"constructed", "SPOT_CLEAR;", "SPOT_CLEAR is not allowed"},
+};
+
+int main()
+{
+	int fails = 0, n = 0;
+	for (const tcase &c : cases) {
+		n++;
+		const std::string got = tci_macro_check(c.in);
+		const bool ok = (got == c.want);
+		if (!ok) fails++;
+		printf("%s  %-12s %-46s -> %s\n", ok ? "PASS" : "FAIL", c.src, c.in,
+		       got.empty() ? "(accepted)" : got.c_str());
+		if (!ok) printf("      wanted: %s\n", *c.want ? c.want : "(accepted)");
+	}
+	printf("%d cases, %d failed\n", n, fails);
+	return fails ? 1 : 0;
+}

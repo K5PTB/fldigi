@@ -65,11 +65,14 @@ static const tcase cases[] = {
 	{"constructed", "volume:-50;", ""},
 	{"constructed", "VOLUME:-60;", ""},
 	{"constructed", "VOLUME:0;", ""},
-	{"constructed", "VOLUME:-12.5;", ""},
+	{"constructed", "VOLUME:-12.5;", "VOLUME: volume must be a whole number"},
+	{"constructed", "VOLUME:-12,5;", "VOLUME needs 1 value"},
+	{"constructed", "MON_VOLUME:-12.5;", "MON_VOLUME: monitor volume must be a whole number"},
+	{"constructed", "AGC_GAIN:0,87.5;", "AGC_GAIN: AGC gain must be a whole number"},
 	{"constructed", "VOLUME:-80;", "VOLUME: volume -80 is outside -60..0"},
 	{"constructed", "VOLUME:5;", "VOLUME: volume 5 is outside -60..0"},
-	{"constructed", "VOLUME:-.5;", "VOLUME: volume must be a number"},
-	{"constructed", "VOLUME:abc;", "VOLUME: volume must be a number"},
+	{"constructed", "VOLUME:-.5;", "VOLUME: volume must be a whole number"},
+	{"constructed", "VOLUME:abc;", "VOLUME: volume must be a whole number"},
 	{"constructed", "VOLUME:;", "VOLUME: empty value"},
 	{"constructed", "VOLUME:-50,1;", "VOLUME needs 1 value"},
 	{"constructed", "MON_ENABLE:TRUE;", ""},
@@ -150,17 +153,56 @@ static const tcase cases[] = {
 	{"constructed", "SPOT_CLEAR;", "SPOT_CLEAR is not allowed"},
 };
 
+// Receiver / transceiver numbers against the count the server reports
+// (trx = the second argument; 0 or less = not known, no check).
+struct trx_case { const char *src; const char *in; int trx; const char *want; };
+
+static const trx_case trx_cases[] = {
+	// CONSTRUCTED: counts and numbers exercise the rule only (no claim a server sends them)
+	{"constructed", "AGC_GAIN:0,60;", 1, ""},
+	{"constructed", "AGC_GAIN:1,60;", 1, "AGC_GAIN: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "AGC_GAIN:1,60;", 2, ""},
+	{"constructed", "AGC_GAIN:2,60;", 2, "AGC_GAIN: receiver 2 is outside 0..1 (the server reports 2 receivers)"},
+	{"constructed", "AGC_GAIN:7,60;", 8, ""},
+	{"constructed", "AGC_GAIN:8,60;", 8, "AGC_GAIN: receiver 8 is outside 0..7 (the server reports 8 receivers)"},
+	{"constructed", "AGC_GAIN:5,60;", 0, ""},
+	{"constructed", "AGC_GAIN:5,60;", -1, ""},
+	{"constructed", "AGC_GAIN:-1,60;", 1, "AGC_GAIN: receiver must be a whole number, 0 or more"},
+	{"constructed", "AGC_GAIN:1,500;", 1, "AGC_GAIN: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "AGC_GAIN:1;", 1, "AGC_GAIN:1; is a read, not a set"},
+	{"constructed", "AGC_MODE:1,fast;", 1, "AGC_MODE: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "DRIVE:1,20;", 1, "DRIVE: transceiver 1 is outside 0..0 (the server reports 1 transceiver)"},
+	{"constructed", "TUNE_DRIVE:2,30;", 2, "TUNE_DRIVE: transceiver 2 is outside 0..1 (the server reports 2 transceivers)"},
+	{"constructed", "RX_FILTER_BAND:1,-2900,-70;", 1, "RX_FILTER_BAND: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "VFO:1,0,14250000;", 1, "VFO: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "VFO:0,1,7100000;", 1, ""},
+	{"constructed", "MODULATION:1,NFM;", 1, "MODULATION: receiver 1 is outside 0..0 (the server reports 1 receiver)"},
+	{"constructed", "VOLUME:-12;", 1, ""},
+	{"constructed", "SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;", 1, ""},
+};
+
+static bool report(const char *src, const char *in, int trx, const char *want,
+                   const std::string &got)
+{
+	const bool ok = (got == want);
+	char t[16] = "";
+	if (trx != 9999) snprintf(t, sizeof(t), "trx %d", trx);
+	printf("%s  %-12s %-6s %-46s -> %s\n", ok ? "PASS" : "FAIL", src, t, in,
+	       got.empty() ? "(accepted)" : got.c_str());
+	if (!ok) printf("      wanted: %s\n", *want ? want : "(accepted)");
+	return ok;
+}
+
 int main()
 {
 	int fails = 0, n = 0;
 	for (const tcase &c : cases) {
 		n++;
-		const std::string got = tci_macro_check(c.in);
-		const bool ok = (got == c.want);
-		if (!ok) fails++;
-		printf("%s  %-12s %-46s -> %s\n", ok ? "PASS" : "FAIL", c.src, c.in,
-		       got.empty() ? "(accepted)" : got.c_str());
-		if (!ok) printf("      wanted: %s\n", *c.want ? c.want : "(accepted)");
+		if (!report(c.src, c.in, 9999, c.want, tci_macro_check(c.in))) fails++;
+	}
+	for (const trx_case &c : trx_cases) {
+		n++;
+		if (!report(c.src, c.in, c.trx, c.want, tci_macro_check(c.in, c.trx))) fails++;
 	}
 	printf("%d cases, %d failed\n", n, fails);
 	return fails ? 1 : 0;

@@ -29,6 +29,9 @@
 // TCI Protocol 2.1 (github.com/ExpertSDR3/TCI, "TCI Protocol 2.1.pdf").
 // Returns an empty string when the command may be sent, otherwise the
 // reason it is refused, worded for the operator.
-std::string tci_macro_check(const std::string &cmd);
+// trx_count: the number of receivers the server reports (TRX_COUNT); a
+// receiver or transceiver number at or above it is refused. 0 or less = not
+// known, so that check is skipped.
+std::string tci_macro_check(const std::string &cmd, int trx_count = 0);
 
 #endif

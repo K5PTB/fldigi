@@ -84,6 +84,8 @@ filter width, AGC gain or drive when you change mode:
   | `MODULATION` | `MODULATION:receiver,mode;` | a mode the radio lists, such as `USB` |
   | `SPOT` | `SPOT:callsign,mode,Hz,colour,text;` | colour = ARGB as one number, 0 … 4294967295 |
 
+- **Levels are whole numbers:** `VOLUME:-12;`, not `VOLUME:-12.5;`.
+
 - **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's
   own receiver, the `<QSY:…>` and `<RIGMODE:…>` tags already work over TCI.
   The mode names are the radio's own (the list it sends when fldigi
@@ -92,9 +94,13 @@ filter width, AGC gain or drive when you change mode:
   `<RIGTCI:SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;>` (the specification's
   example). All five values are needed. The callsign is the text written in
   the macro: a tag cannot hold another tag such as `<CALL>`.
-- **Receiver numbers are sent as written.** TCI counts from 0: receiver 0 is
-  RX1, receiver 1 is RX2. They do not follow the receiver chosen under
-  **Rig Control → TCI → Rig**.
+- **Receiver numbers are sent as written,** if the radio has that receiver.
+  TCI counts from 0: receiver 0 is RX1, receiver 1 is RX2. They do not follow
+  the receiver chosen under **Rig Control → TCI → Rig**. A receiver or
+  transceiver number at or above the radio's count is refused. fldigi takes
+  the count the radio sends when fldigi connects, raises it when a frequency
+  or mode report arrives for a higher receiver, and does not lower it until
+  fldigi connects again.
 - **The command is sent when the macro button is clicked.** The queued forms
   other rig tags have, `<!RIGTCI:…>` and `<@RIGTCI:…>`, are refused with a
   message.
@@ -102,8 +108,9 @@ filter width, AGC gain or drive when you change mode:
   the command is handed to the TCI connection, or the reason nothing was sent.
 - **If a command is refused, nothing is sent.** That happens for any other
   command, a read form (such as `VOLUME;`), a value outside the range above,
-  more than one command, a missing final `;`, or when TCI is not connected or
-  its connection has just closed. A refusal also goes to the status bar
+  a level with a decimal point, a receiver the radio does not have, more than
+  one command, a missing final `;`, or when TCI is not connected or its
+  connection has just closed. A refusal also goes to the status bar
   (visible when the VU meter is hidden).
 - **A `>` inside the tag ends it:** fldigi's macro tags end at the first `>`,
   so the rest of the command is left in the macro text. The refusal says so.

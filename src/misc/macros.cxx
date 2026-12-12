@@ -2567,7 +2567,10 @@ static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 	const std::string cmd =
 		(endbracket > start) ? s.substr(start, endbracket - start) : "";
 
-	std::string why = tci_macro_check(cmd);
+	// The receiver count is known only while connected; offline it is left
+	// out and the "not connected" line below says why nothing was sent.
+	const bool tci_up = progdefaults.chkUSETCIis && tci_connected();
+	std::string why = tci_macro_check(cmd, tci_up ? tci_trx_count() : 0);
 	if (!why.empty()) {
 		// The macro expander ends a tag at the first '>', so a '>' inside the
 		// command cuts it there and leaves the rest as macro text. Say so when
@@ -2582,7 +2585,7 @@ static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
 				       " in the macro text";
 		}
 		rigtci_report("RIGTCI refused: " + why, true);
-	} else if (!progdefaults.chkUSETCIis || !tci_connected())
+	} else if (!tci_up)
 		rigtci_report("RIGTCI not sent, TCI not connected: " + cmd, true);
 	else if (!tci_send_checked(cmd))
 		rigtci_report("RIGTCI not sent, TCI connection lost: " + cmd, true);

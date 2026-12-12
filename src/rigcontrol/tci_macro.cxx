@@ -39,9 +39,9 @@
 namespace {
 
 enum value_kind {
-	V_INDEX,     // whole number, 0 or more: receiver / transceiver number,
-	             // frequency in Hz
-	V_NUMBER,    // number, may have a decimal part; range checked
+	V_RX,        // receiver / transceiver number: whole number, 0 or more, and
+	             // below the server's count when the count is known
+	V_INDEX,     // whole number, 0 or more (frequency in Hz)
 	V_INTEGER,   // whole number; range checked
 	V_EDGE,      // whole number, no range (filter edge in Hz, may be negative)
 	V_BOOL,      // true / false
@@ -52,7 +52,7 @@ enum value_kind {
 
 struct value_rule {
 	value_kind         kind;
-	double             lo, hi;   // range for V_NUMBER / V_INTEGER
+	double             lo, hi;   // range for V_INTEGER
 	const char        *what;     // name of the value, for messages
 	const char *const *words;    // V_WORD: upper-case words, 0-terminated
 };
@@ -72,56 +72,58 @@ struct allowed_cmd {
 };
 
 // TCI Protocol 2.1, sections 4.2 "Bidirectional Control Commands" and
-// 4.3 "Unidirectional Control Commands" (SPOT).
+// 4.3 "Unidirectional Control Commands" (SPOT). Levels in dB are whole
+// numbers here: section 4.7, note 4, "Frequencies and levels are returned as
+// integers"; a decimal point would also depend on the locale.
 const allowed_cmd allowed[] = {
 	// VOLUME:arg1;  arg1 = volume, dB, -60..0 (-60 = no sound). Read: VOLUME;
 	{ "VOLUME", 0, 1, {
-		{ V_NUMBER, -60, 0, "volume", 0 } } },
+		{ V_INTEGER, -60, 0, "volume", 0 } } },
 	// MON_VOLUME:arg1;  arg1 = monitor volume, dB, -60..0 (-60 = no sound).
 	// Read: MON_VOLUME;
 	{ "MON_VOLUME", 0, 1, {
-		{ V_NUMBER, -60, 0, "monitor volume", 0 } } },
+		{ V_INTEGER, -60, 0, "monitor volume", 0 } } },
 	// MON_ENABLE:arg1;  arg1 = true / false. Read: MON_ENABLE;
 	{ "MON_ENABLE", 0, 1, {
 		{ V_BOOL, 0, 0, "monitor state", 0 } } },
 	// AGC_MODE:arg1,arg2;  arg1 = receiver, arg2 = normal / fast / off.
 	// Read: AGC_MODE:arg1;
 	{ "AGC_MODE", 1, 2, {
-		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_RX, 0, 0, "receiver", 0 },
 		{ V_WORD, 0, 0, "AGC mode", agc_modes } } },
 	// AGC_GAIN:arg1,arg2;  arg1 = receiver, arg2 = gain, dB, -20..120.
 	// Read: AGC_GAIN:arg1;
 	{ "AGC_GAIN", 1, 2, {
-		{ V_INDEX, 0, 0, "receiver", 0 },
-		{ V_NUMBER, -20, 120, "AGC gain", 0 } } },
+		{ V_RX, 0, 0, "receiver", 0 },
+		{ V_INTEGER, -20, 120, "AGC gain", 0 } } },
 	// DRIVE:arg1,arg2;  arg1 = transceiver, arg2 = output power 0..100.
 	// Read: DRIVE:arg1;
 	{ "DRIVE", 1, 2, {
-		{ V_INDEX, 0, 0, "transceiver", 0 },
+		{ V_RX, 0, 0, "transceiver", 0 },
 		{ V_INTEGER, 0, 100, "drive", 0 } } },
 	// RX_FILTER_BAND:arg1,arg2,arg3;  arg1 = receiver, arg2 = lower edge, Hz,
 	// arg3 = upper edge, Hz (no range given; example 1,-2900,-70).
 	// Read: RX_FILTER_BAND:arg1;
 	{ "RX_FILTER_BAND", 1, 3, {
-		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_RX, 0, 0, "receiver", 0 },
 		{ V_EDGE, 0, 0, "lower filter edge", 0 },
 		{ V_EDGE, 0, 0, "upper filter edge", 0 } } },
 	// TUNE_DRIVE:arg1,arg2;  arg1 = transceiver, arg2 = output power in Tune
 	// mode, 0..100. Read: TUNE_DRIVE:arg1;
 	{ "TUNE_DRIVE", 1, 2, {
-		{ V_INDEX, 0, 0, "transceiver", 0 },
+		{ V_RX, 0, 0, "transceiver", 0 },
 		{ V_INTEGER, 0, 100, "tune drive", 0 } } },
 	// VFO:arg1,arg2,arg3;  arg1 = receiver, arg2 = channel (A/B), arg3 =
 	// frequency, Hz. Read: VFO:arg1,arg2;
 	{ "VFO", 2, 3, {
-		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_RX, 0, 0, "receiver", 0 },
 		{ V_INTEGER, 0, 1, "channel", 0 },
 		{ V_INDEX, 0, 0, "frequency", 0 } } },
 	// MODULATION:arg1,arg2;  arg1 = receiver, arg2 = mode (string). The modes
 	// are the server's own (MODULATIONS_LIST), so only the form is checked.
 	// Read: MODULATION:arg1;
 	{ "MODULATION", 1, 2, {
-		{ V_INDEX, 0, 0, "receiver", 0 },
+		{ V_RX, 0, 0, "receiver", 0 },
 		{ V_NAME, 0, 0, "mode", 0 } } },
 	// SPOT:arg1,arg2,arg3,arg4,arg5;  arg1 = callsign, arg2 = mode type,
 	// arg3 = frequency, Hz, arg4 = ARGB colour, arg5 = additional text.
@@ -156,25 +158,6 @@ bool whole_number(const std::string &s, long long &out)
 	return errno == 0;
 }
 
-// optional '-', digits, optional '.' followed by digits
-bool decimal_number(const std::string &s, double &out)
-{
-	size_t i = (!s.empty() && s[0] == '-') ? 1 : 0;
-	size_t digits = 0;
-	while (i < s.size() && isdigit((unsigned char)s[i])) { i++; digits++; }
-	if (digits == 0) return false;
-	if (i < s.size() && s[i] == '.') {
-		i++;
-		size_t frac = 0;
-		while (i < s.size() && isdigit((unsigned char)s[i])) { i++; frac++; }
-		if (frac == 0) return false;
-	}
-	if (i != s.size()) return false;
-	errno = 0;
-	out = strtod(s.c_str(), 0);
-	return errno == 0;
-}
-
 std::string range_text(const value_rule &r)
 {
 	char buf[64];
@@ -195,11 +178,20 @@ std::string word_list(const char *const *w)
 }
 
 std::string check_value(const std::string &name, const value_rule &r,
-                        const std::string &v)
+                        const std::string &v, int trx_count)
 {
 	long long n = 0;
-	double d = 0;
 	switch (r.kind) {
+	case V_RX:
+		if (!whole_number(v, n) || n < 0)
+			return name + ": " + r.what + " must be a whole number, 0 or more";
+		if (trx_count > 0 && n >= trx_count) {
+			char buf[96];
+			snprintf(buf, sizeof(buf), " is outside 0..%d (the server reports %d %s%s)",
+			         trx_count - 1, trx_count, r.what, trx_count == 1 ? "" : "s");
+			return name + ": " + r.what + " " + v + buf;
+		}
+		break;
 	case V_INDEX:
 		if (!whole_number(v, n) || n < 0)
 			return name + ": " + r.what + " must be a whole number, 0 or more";
@@ -212,12 +204,6 @@ std::string check_value(const std::string &name, const value_rule &r,
 		if (!whole_number(v, n))
 			return name + ": " + r.what + " must be a whole number";
 		if (n < r.lo || n > r.hi)
-			return name + ": " + r.what + " " + v + " is outside " + range_text(r);
-		break;
-	case V_NUMBER:
-		if (!decimal_number(v, d))
-			return name + ": " + r.what + " must be a number";
-		if (d < r.lo || d > r.hi)
 			return name + ": " + r.what + " " + v + " is outside " + range_text(r);
 		break;
 	case V_BOOL: {
@@ -246,7 +232,7 @@ std::string check_value(const std::string &name, const value_rule &r,
 
 } // namespace
 
-std::string tci_macro_check(const std::string &cmd)
+std::string tci_macro_check(const std::string &cmd, int trx_count)
 {
 	if (cmd.empty())
 		return "empty command";
@@ -294,7 +280,7 @@ std::string tci_macro_check(const std::string &cmd)
 		return name + " needs " + buf + (a->set_args == 1 ? " value" : " values");
 	}
 	for (size_t i = 0; i < args.size(); i++) {
-		const std::string why = check_value(name, a->rule[i], args[i]);
+		const std::string why = check_value(name, a->rule[i], args[i], trx_count);
 		if (!why.empty()) return why;
 	}
 	return "";

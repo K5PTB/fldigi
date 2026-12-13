@@ -2598,9 +2598,22 @@ int SoundTCI::Open(int mode, int freq)
 		src_reset(tx_src_state);
 
 	if (mode == O_RDONLY || mode == O_RDWR) {
-		rx_subscribed = tci_receiver();
-		tci_audio_start(rx_subscribed);
-		rx_conn_gen = tci_connection_generation();
+		// trx.cxx closes and reopens the card whenever the modem's sample rate
+		// changes, but the TCI stream stays at TCI_AUDIO_SAMPLE_RATE whatever
+		// the modem (Read() resamples), so a reopen needs nothing from the
+		// server. Close(O_RDONLY) keeps the subscription for exactly that;
+		// pick it up again here instead of sending audio_stop + audio_start
+		// back to back, which ExpertSDR3 2.0.2 answers by dropping the start
+		// and the stream (#24). A new connection or another selected receiver
+		// is handled by Read(), which re-subscribes on either.
+		if (rx_subscribed >= 0) {
+			LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+				"SoundTCI::Open: RX%d audio subscription kept, nothing sent", rx_subscribed + 1);
+		} else {
+			rx_subscribed = tci_receiver();
+			tci_audio_start(rx_subscribed);
+			rx_conn_gen = tci_connection_generation();
+		}
 		rx_open = true;
 	}
 	return 0;
@@ -2665,11 +2678,31 @@ void SoundTCI::flush(unsigned dir)
 
 void SoundTCI::Close(unsigned dir)
 {
-	if ((dir == (unsigned)O_RDONLY || dir == UINT_MAX) && rx_open) {
-		// Unsubscribe the receiver we actually subscribed to, not whatever is
-		// selected now -- the user may have changed the Rig selection since.
-		tci_audio_stop(rx_subscribed >= 0 ? rx_subscribed : tci_receiver());
-		rx_subscribed = -1;
+	// Closing only the RX direction is what trx.cxx does before reopening the
+	// card at another modem sample rate, and at the end of each receive period
+	// with full duplex off. Stop reading but keep the subscription: Open()
+	// picks it up again with nothing sent to the server (#24).
+	if (dir == (unsigned)O_RDONLY) {
+		if (rx_open && rx_subscribed >= 0)
+			LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+				"SoundTCI::Close(RX): RX%d audio subscription kept, nothing sent", rx_subscribed + 1);
+		rx_open = false;
+		return;
+	}
+	// The card itself is closing (another sound card, a trx reset, exit).
+	// Unsubscribe the receiver we actually subscribed to, not whatever is
+	// selected now -- the user may have changed the Rig selection since.
+	if (dir == UINT_MAX) {
+		if (rx_subscribed >= 0) {
+			if (tci_connected()) {
+				LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+					"SoundTCI::Close: audio_stop RX%d", rx_subscribed + 1);
+				tci_audio_stop(rx_subscribed);
+			} else
+				LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+					"SoundTCI::Close: TCI not connected, no audio_stop for RX%d", rx_subscribed + 1);
+			rx_subscribed = -1;
+		}
 		rx_open = false;
 	}
 }

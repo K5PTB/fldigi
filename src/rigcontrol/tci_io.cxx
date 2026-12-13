@@ -116,6 +116,10 @@ static void tci_wire(char dir, const char* text)
 
 	fprintf(wire_log, "%s.%03d %c %s\n",
 		stamp, (int)(tv.tv_usec / 1000), dir, text);
+	// _IOLBF above is not enough on Windows: Microsoft's setvbuf documentation
+	// says that for Win32 it behaves as _IOFBF (full buffering), so without this
+	// the file stayed incomplete until fldigi exited, and a crash lost its tail.
+	fflush(wire_log);
 }
 
 // Note in the transcript that a new connection began -- a reconnect mid-session

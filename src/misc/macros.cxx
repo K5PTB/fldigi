@@ -58,6 +58,8 @@
 #include "strutil.h"
 #include "threads.h"
 #include "squelch_status.h"
+#include "tci_io.h"
+#include "tci_macro.h"
 
 #include <FL/Fl.H>
 #include <FL/filename.H>
@@ -2508,6 +2510,50 @@ static void pFLRIG(std::string &s, size_t &i, size_t endbracket)
 	std::string cmd = s.substr(start + 1, s.length() - start - 2);
 	xmlrpc_send_command(cmd);
 
+	substitute(s, i, endbracket, "");
+}
+
+// Tells the operator that a <RIGTCI:> tag sent nothing: status bar, receive
+// pane and event log. The receive-pane line is the one always seen -- with
+// fldigi's default settings the VU meter hides the status bar. Written the
+// way postQueue() writes its notices.
+static void rigtci_not_sent(const std::string &msg)
+{
+	LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+	put_status(msg.c_str(), 10.0);
+	const std::string line = msg + "\n";
+	if (active_modem->get_mode() == MODE_IFKP)
+		ifkp_rx_text->addstr(line, FTextBase::CTRL);
+	else if (active_modem->get_mode() == MODE_FSQ)
+		fsq_rx_text->addstr(line, FTextBase::CTRL);
+	else
+		ReceiveText->addstr(line, FTextBase::CTRL);
+}
+
+// <RIGTCI:CMD:args;> -- send one TCI 2.1 set command to the radio (#16).
+// The command is checked first (tci_macro.cxx); if it is refused, or TCI is
+// not connected, nothing is sent and rigtci_not_sent() says why.
+// Runs when the macro is clicked; there is no <!RIGTCI:> or <@RIGTCI:> form.
+static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
+{
+	if (within_exec) {
+		substitute(s, i, endbracket, "");
+		return;
+	}
+	// Only this tag's own text, between "<RIGTCI:" and '>'.
+	const size_t start = i + sizeof("<RIGTCI:") - 1;
+	const std::string cmd =
+		(endbracket > start) ? s.substr(start, endbracket - start) : "";
+
+	const std::string why = tci_macro_check(cmd);
+	if (!why.empty())
+		rigtci_not_sent("RIGTCI refused: " + why);
+	else if (!progdefaults.chkUSETCIis || !tci_connected())
+		rigtci_not_sent("RIGTCI not sent, TCI not connected: " + cmd);
+	else {
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "RIGTCI sent: %s", cmd.c_str());
+		tci_send(cmd);
+	}
 	substitute(s, i, endbracket, "");
 }
 
@@ -5039,6 +5085,7 @@ static const MTAGS mtags[] = {
 	{"<VER>",		pVER},
 	{"<RIGCAT:",	pRIGCAT},
 	{"<FLRIG:",		pFLRIG},
+	{"<RIGTCI:",	pRIGTCI},
 	{"<CNTR>",		pCNTR},
 	{"<DECR>",		pDECR},
 	{"<INCR>",		pINCR},

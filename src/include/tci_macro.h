@@ -1,0 +1,34 @@
+// ----------------------------------------------------------------------------
+// tci_macro.h  --  checks the command in a <RIGTCI:...> macro tag
+//
+// Copyright (C) 2026
+//		Jeff Skerker, KM6LFY
+//
+// This file is part of fldigi.
+//
+// Fldigi is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// Fldigi is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with fldigi.  If not, see <http://www.gnu.org/licenses/>.
+// ----------------------------------------------------------------------------
+
+#ifndef TCI_MACRO_H
+#define TCI_MACRO_H
+
+#include <string>
+
+// Checks one command, as written between "<RIGTCI:" and ">", against
+// TCI Protocol 2.1 (github.com/ExpertSDR3/TCI, "TCI Protocol 2.1.pdf").
+// Returns an empty string when the command may be sent, otherwise the
+// reason it is refused, worded for the operator.
+std::string tci_macro_check(const std::string &cmd);
+
+#endif

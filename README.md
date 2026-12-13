@@ -54,6 +54,54 @@ the `ws://` address and port (default `50001`). On a multi-slice radio, choose
 which receiver fldigi drives (for rig control **and** audio alike) under
 **Rig Control → TCI → Rig**.
 
+## Sending a TCI command from a macro: `<RIGTCI:…>`
+
+A macro button can send one TCI command to the radio, for example to set the
+filter width, AGC gain or drive when you change mode:
+
+```
+<RIGTCI:RX_FILTER_BAND:0,30,2700;>
+<RIGTCI:AGC_GAIN:0,75;>
+<RIGTCI:DRIVE:0,20;>
+```
+
+- **One command per tag**, written as the
+  [TCI Protocol 2.1](https://github.com/ExpertSDR3/TCI) specification writes
+  it, ending in `;`. For several commands, use several tags.
+- **Allowed commands (set forms only):**
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `VOLUME` | `VOLUME:dB;` | −60 … 0 dB |
+  | `MON_VOLUME` | `MON_VOLUME:dB;` | −60 … 0 dB |
+  | `MON_ENABLE` | `MON_ENABLE:true;` | `true` or `false` |
+  | `AGC_MODE` | `AGC_MODE:receiver,mode;` | `normal`, `fast` or `off` |
+  | `AGC_GAIN` | `AGC_GAIN:receiver,dB;` | −20 … 120 dB |
+  | `DRIVE` | `DRIVE:transceiver,power;` | 0 … 100 |
+  | `RX_FILTER_BAND` | `RX_FILTER_BAND:receiver,low,high;` | edges in Hz |
+  | `TUNE_DRIVE` | `TUNE_DRIVE:transceiver,power;` | 0 … 100 |
+  | `VFO` | `VFO:receiver,channel,Hz;` | channel 0 (VFO A) or 1 (VFO B); frequency in Hz |
+  | `MODULATION` | `MODULATION:receiver,mode;` | a mode the radio lists, such as `USB` |
+  | `SPOT` | `SPOT:callsign,mode,Hz,colour,text;` | colour = ARGB as one number, 0 … 4294967295 |
+
+- **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's
+  own receiver, the `<QSY:…>` and `<RIGMODE:…>` tags already work over TCI.
+  The mode names are the radio's own (the list it sends when fldigi
+  connects); fldigi checks only that the name is letters and digits.
+- **`SPOT`** puts a callsign on the radio's panorama, for example
+  `<RIGTCI:SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;>` (the specification's
+  example). All five values are needed. The callsign is the text written in
+  the macro: a tag cannot hold another tag such as `<CALL>`.
+- **Receiver numbers are sent as written.** TCI counts from 0: receiver 0 is
+  RX1, receiver 1 is RX2. They do not follow the receiver chosen under
+  **Rig Control → TCI → Rig**.
+- **The command is sent when the macro button is clicked.**
+- **If a command is refused, nothing is sent.** That happens for any other
+  command, a read form (such as `VOLUME;`), a value outside the range above,
+  more than one command, a missing final `;`, or when TCI is not connected.
+  The reason is shown in the receive pane and the status bar, and logged under
+  **Rig control** in **Help → Event log**.
+
 ## Reporting TCI issues — your help is appreciated
 
 TCI support here is new and under active testing. **The intent is to contribute

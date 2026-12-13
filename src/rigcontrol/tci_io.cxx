@@ -116,6 +116,10 @@ static void tci_wire(char dir, const char* text)
 
 	fprintf(wire_log, "%s.%03d %c %s\n",
 		stamp, (int)(tv.tv_usec / 1000), dir, text);
+	// _IOLBF above is not enough on Windows: Microsoft's setvbuf documentation
+	// says that for Win32 it behaves as _IOFBF (full buffering), so without this
+	// the file stayed incomplete until fldigi exited, and a crash lost its tail.
+	fflush(wire_log);
 }
 
 // Note in the transcript that a new connection began -- a reconnect mid-session
@@ -124,6 +128,24 @@ static void tci_wire(char dir, const char* text)
 static void tci_wire_note(const char* what)
 {
 	tci_wire('#', what);
+}
+
+// Binary frame headers in the transcript (diagnostic build for #23). The wire
+// log records only text, so a server that asked for TX audio on another
+// receiver, or stopped asking, left no trace in it. Every TX_CHRONO gets one
+// line with what fldigi did with it, written after the reply is sent; RX_AUDIO
+// and other binary frames get their first 5 per connection (RX_AUDIO also one
+// in every 1,000 after). `count` is reserved[0], where TCI 2.1 section 3.4 puts
+// the sample count ("occupies the first of the words reserved in TCI 1.8").
+static void tci_wire_header(const char* what, const struct TciAudioHeader& h, const char* outcome)
+{
+	char line[256];
+	snprintf(line, sizeof(line),
+		"[%s] rx=%u rate=%u format=%u length=%u channels=%u count=%u%s%s",
+		what, (unsigned)h.receiver, (unsigned)h.sampleRate, (unsigned)h.format,
+		(unsigned)h.length, (unsigned)h.channels, (unsigned)h.reserved[0],
+		outcome ? " -- " : "", outcome ? outcome : "");
+	tci_wire('<', line);
 }
 
 // ---------------------------------------------------------------------------
@@ -388,12 +410,20 @@ static void handle_tx_chrono(const TciAudioHeader& chrono)
 {
 	static unsigned sent = 0, underruns = 0, oversize = 0;
 
-	if (!ws) return;
+	if (!ws) {
+		tci_wire_header("TX_CHRONO", chrono, "dropped: not connected");
+		return;
+	}
 
 	// fldigi subscribes TX audio for a single TRX (audio_start:<selected>). A
 	// pull for any other receiver must not be answered with our TX audio,
 	// which would radiate this station's transmission on the wrong slice.
-	if (chrono.receiver != (uint32_t)tci_receiver()) return;
+	if (chrono.receiver != (uint32_t)tci_receiver()) {
+		char why[64];
+		snprintf(why, sizeof(why), "dropped: not the selected receiver (%d)", tci_receiver());
+		tci_wire_header("TX_CHRONO", chrono, why);
+		return;
+	}
 
 	size_t channels_req = chrono.channels ? chrono.channels : 2;
 	size_t total_req = chrono.length ? chrono.length : 2048;
@@ -412,6 +442,10 @@ static void handle_tx_chrono(const TciAudioHeader& chrono)
 		if (++oversize <= 5 || oversize % 200 == 0)
 			LOG_ERROR("TX_CHRONO #%u asks %zu frames (length=%u channels=%u), max %zu -- dropped",
 				oversize, frames, chrono.length, chrono.channels, TCI_MAX_TX_FRAMES);
+		char why[64];
+		snprintf(why, sizeof(why), "dropped: asks %u frames, max %u",
+			(unsigned)frames, (unsigned)TCI_MAX_TX_FRAMES);
+		tci_wire_header("TX_CHRONO", chrono, why);
 		return;
 	}
 
@@ -463,6 +497,13 @@ static void handle_tx_chrono(const TciAudioHeader& chrono)
 
 	ws->sendBinary(frame);
 
+	char reply[128];
+	snprintf(reply, sizeof(reply),
+		"answered: TX_AUDIO rx=%u length=%u channels=2 frames=%u had=%u queued=%u",
+		(unsigned)out.receiver, (unsigned)out.length, (unsigned)frames, (unsigned)got,
+		(unsigned)tx_audio_rb.read_space());
+	tci_wire_header("TX_CHRONO", chrono, reply);
+
 	if (++sent <= 5 || sent % 200 == 0)
 		LOG_INFO("TX_AUDIO frame #%u: frames=%zu rb_read_space_left=%zu", sent, frames, tx_audio_rb.read_space());
 }
@@ -496,6 +537,25 @@ static void handle_binary(const std::vector<uint8_t>& msg)
 	if (hdr.type == 3) { // TX_CHRONO: server wants a TX_AUDIO reply now
 		handle_tx_chrono(hdr);
 		return;
+	}
+
+	// Wire-log the other binary headers (see tci_wire_header): the first 5 per
+	// connection, RX_AUDIO also one in every 1,000 after. Counters restart when
+	// tci_open() makes a new connection.
+	{
+		static unsigned gen = ~0u, rx_seen = 0, other_seen = 0;
+		unsigned g = tci_connection_generation();
+		if (g != gen) { gen = g; rx_seen = 0; other_seen = 0; }
+		char what[48];
+		if (hdr.type == 1) {
+			if (++rx_seen <= 5 || rx_seen % 1000 == 0) {
+				snprintf(what, sizeof(what), "RX_AUDIO #%u", rx_seen);
+				tci_wire_header(what, hdr, NULL);
+			}
+		} else if (++other_seen <= 5) {
+			snprintf(what, sizeof(what), "binary type %u #%u", (unsigned)hdr.type, other_seen);
+			tci_wire_header(what, hdr, NULL);
+		}
 	}
 
 	if (hdr.type != 1) { // only RX_AUDIO handled below; ignore IQ/TX_AUDIO

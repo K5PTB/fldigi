@@ -54,6 +54,14 @@ the `ws://` address and port (default `50001`). On a multi-slice radio, choose
 which receiver fldigi drives (for rig control **and** audio alike) under
 **Rig Control → TCI → Rig**.
 
+If the receive audio is too strong (the waterfall is too bright), lower it with
+**Rig Control → TCI → RX level, dB**: 0 is full level, -50 the lowest. Type a
+number and press **Enter**, or click the arrows: the level changes at once.
+**Save** (or **Yes** when fldigi asks at exit) keeps it for the next start. It
+scales only the audio fldigi receives over TCI; nothing is sent to the radio, and
+other programs on the same server hear no change. Ported from upstream fldigi's
+TCI client (KC2RGW).
+
 ## Sending a TCI command from a macro: `<RIGTCI:…>`
 
 A macro button can send one TCI command to the radio, for example to set the

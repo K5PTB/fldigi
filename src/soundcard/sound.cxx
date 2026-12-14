@@ -2613,6 +2613,7 @@ int SoundTCI::Open(int mode, int freq)
 			rx_subscribed = tci_receiver();
 			tci_audio_start(rx_subscribed);
 			rx_conn_gen = tci_connection_generation();
+			tci_rx_level_log(rx_subscribed);
 		}
 		rx_open = true;
 	}
@@ -2797,6 +2798,7 @@ size_t SoundTCI::Read(float *buf, size_t count)
 		tci_audio_start(want_rx);
 		rx_conn_gen = gen;
 		rx_subscribed = want_rx;
+		tci_rx_level_log(want_rx);
 	}
 
 	double ratio = req_sample_rate / (double)TCI_AUDIO_SAMPLE_RATE;
@@ -2821,6 +2823,11 @@ size_t SoundTCI::Read(float *buf, size_t count)
 		}
 		n += (size_t)r;
 	}
+
+	// RX level (Rig Control/TCI). buf[0..n) is TCI receive audio here, never a
+	// played-back file. Scaled before capture, so an RX capture holds what the
+	// decoders get.
+	tci_rx_level_apply(buf, n);
 
 	if (ofCapture)
 		write_file(ofCapture, buf, NULL, count);

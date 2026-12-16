@@ -1416,12 +1416,33 @@ static bool tci_keyer_feed()
 	return tci_keyer_send(out);
 }
 
+// Stops the radio's keyer while it still has text from this over: AetherSDR's
+// CW_MACROS_STOP clears every client's CW text, so it is not sent otherwise.
+static void tci_keyer_stop()
+{
+	if (tci_keyer.keyed.empty())
+		return;
+	if (tci_send_checked("CW_MACROS_STOP;"))
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "TCI keyer: stopped, CW_MACROS_STOP sent");
+	else
+		tci_keyer_report("TCI keyer: not connected to a TCI server, CW_MACROS_STOP not sent");
+}
+
+void tci_cw_keyer_tx_end()
+{
+	if (!tci_keyer_keyed)
+		return;
+	tci_keyer_stop();
+	tci_keyer_reset();
+}
+
 // One step of a TCI-keyed over: take in text while the radio is on its last
 // word, send what is ready, then echo one character and wait its Morse length.
 static int tci_keyer_tx_process(bool &stopflag)
 {
 	if (stopflag) {
 		stopflag = false;
+		tci_keyer_stop();
 		tci_keyer_reset();
 		put_echo_char('\n');
 		return -1;
@@ -1463,8 +1484,11 @@ static int tci_keyer_tx_process(bool &stopflag)
 	put_echo_char(static_cast<unsigned char>(c));
 	int units = tci_morse->tx_length(tci_is_space(c) ? ' ' : toupper(static_cast<unsigned char>(c)));
 	double wpm = progdefaults.CWspeed > 5 ? progdefaults.CWspeed : 5;
-	if (units > 0)
-		MilliSleep(static_cast<int>(units * 1200.0 / wpm));
+	// In 10 ms slices, so Esc or an abort reaches the radio without waiting
+	// for the end of a long character.
+	int ms = units > 0 ? static_cast<int>(units * 1200.0 / wpm) : 0;
+	for (int t = 0; t < ms && !stopflag && trx_state == STATE_TX; t += 10)
+		MilliSleep(ms - t < 10 ? ms - t : 10);
 	return 0;
 }
 

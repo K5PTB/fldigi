@@ -54,5 +54,9 @@ void tci_cw_keyer_keydown(bool tx);
 bool tci_cw_keyer_over();
 // Transmit audio was dropped in such an over: one visible line per over.
 void tci_cw_keyer_audio_dropped();
+// At the end of every transmission (trx.cxx): a TCI-keyed over that ended any
+// other way than by its own end (abort, a modem change) stops the radio's
+// keyer and clears the keyer's text.
+void tci_cw_keyer_tx_end();
 
 #endif

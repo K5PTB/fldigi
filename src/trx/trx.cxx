@@ -510,6 +510,8 @@ void trx_trx_transmit_loop()
 			if (trx_state != STATE_ABORT && trx_state != STATE_RESTART)
 				trx_state = STATE_RX;
 
+		tci_cw_keyer_tx_end();
+
 		if (ReedSolomon->assigned(active_modem->get_mode()) &&
 			progdefaults.rsid_eot_squelch && // test for RsID_EOT
 			progdefaults.TransmitRSid &&

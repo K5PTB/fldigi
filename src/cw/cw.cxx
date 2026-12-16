@@ -1330,6 +1330,36 @@ static void tci_keyer_report(const std::string &msg)
 	REQ(&FTextBase::addstr, ReceiveText, msg + "\n", FTextBase::CTRL);
 }
 
+bool tci_cw_keyer_active()
+{
+	return active_modem && active_modem->get_mode() == MODE_CW && tci_keyer_in_use();
+}
+
+static bool tci_keyer_keyed = false;		// trx thread only
+static bool tci_keyer_audio_reported = false;
+
+void tci_cw_keyer_keydown(bool tx)
+{
+	tci_keyer_keyed = tx && tci_cw_keyer_active();
+	tci_keyer_audio_reported = false;
+	if (tci_keyer_keyed)
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+		    "TCI keyer: no TRX for this over, the server's keyer keys the radio");
+}
+
+bool tci_cw_keyer_over()
+{
+	return tci_keyer_keyed;
+}
+
+void tci_cw_keyer_audio_dropped()
+{
+	if (tci_keyer_audio_reported) return;
+	tci_keyer_audio_reported = true;
+	tci_keyer_report("TCI keyer: transmit audio not sent (pretone, RSID, CW ID): "
+	                 "the TCI keyer sends text only");
+}
+
 // false = no TCI connection: nothing was sent. The line names the text and
 // everything read after it, which the over then drops.
 static bool tci_keyer_send(const std::string &text)

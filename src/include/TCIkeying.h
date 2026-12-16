@@ -44,4 +44,15 @@ struct tci_cw_split_result {
 // rest; spaces at the start or end of it separate nothing and are dropped.
 tci_cw_split_result tci_cw_split(const std::string &pending, bool flush);
 
+// The keyer itself is in cw.cxx.
+// true when the CW modem's text goes to the TCI server's keyer.
+bool tci_cw_keyer_active();
+// At every key-down: records whether this over is keyed by the TCI keyer,
+// which sends no TRX and no transmit audio. tx = the over is a transmission
+// (not Tune). tci_cw_keyer_over() then answers until the next key-down.
+void tci_cw_keyer_keydown(bool tx);
+bool tci_cw_keyer_over();
+// Transmit audio was dropped in such an over: one visible line per over.
+void tci_cw_keyer_audio_dropped();
+
 #endif

@@ -80,8 +80,9 @@ flrig DTR/RTS keying, a WinKeyer or nanoIO still come first; fldigi then shows
 - **Word gaps:** no send starts or ends with a space. A server may drop the
   spaces at the edges of a command (AetherSDR does), and the word gap with them,
   so fldigi holds back a word's last letter until the next word has begun. When
-  the radio is about to run out of text, fldigi sends what it has, and the
-  radio's pause is the gap.
+  the radio is about to run out of text, fldigi sends the finished word without
+  its gap and waits a word gap (at least 0.3 s) before the next one, so the radio
+  pauses between the two words.
 - **PTT and audio:** fldigi sends no `TRX` in such an over; the server's keyer
   keys and unkeys the radio. Tune still keys with `TRX`. Transmit audio (pretone,
   RSID, CW ID) is not sent; fldigi says so once per over.

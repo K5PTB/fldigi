@@ -1280,7 +1280,7 @@ void cw::send_ch(int ch)
 static struct {
 	std::string pending;	// read from the transmit text, not sent yet
 	std::string keyed;	// sent, not echoed yet: what the radio still has to key
-	bool gap_owed;		// a send dropped a word gap: send more once keyed is empty
+	std::string gap;	// the word gap a send left out: echoed and waited for once keyed is empty
 	bool etx;		// end of the over requested
 	bool started;		// the over's first step has run
 	bool bypass_reported;	// the "not used" line was shown this over
@@ -1296,7 +1296,7 @@ static void tci_keyer_reset()
 {
 	tci_keyer.pending.clear();
 	tci_keyer.keyed.clear();
-	tci_keyer.gap_owed = false;
+	tci_keyer.gap.clear();
 	tci_keyer.etx = false;
 	tci_keyer.started = false;
 	tci_keyer.bypass_reported = false;
@@ -1385,14 +1385,12 @@ static bool tci_keyer_send(const std::string &text)
 }
 
 // Sends what is ready. A word goes out with its gap once the next word has
-// begun; if the radio is about to run out first, the text goes without the
-// gap and nothing more is sent until it is keyed, so the pause is the gap.
+// begun; if the radio is about to run out first, the word goes without the
+// gap, and nothing more is sent until it is keyed and the gap has passed.
 static bool tci_keyer_feed()
 {
 	std::string &p = tci_keyer.pending;
-	if (tci_keyer.keyed.empty())
-		tci_keyer.gap_owed = false;
-	if (tci_keyer.gap_owed)
+	if (!tci_keyer.gap.empty())
 		return true;
 	if (tci_keyer.etx) {
 		std::string out = tci_cw_split(p, true).send;
@@ -1418,8 +1416,8 @@ static bool tci_keyer_feed()
 	while (rest < p.size() && tci_is_space(p[rest]))
 		rest++;
 	std::string out = tci_cw_split(p.substr(0, end), true).send;
+	tci_keyer.gap = p.substr(end, rest - end);
 	p.erase(0, rest);
-	tci_keyer.gap_owed = true;
 	return tci_keyer_send(out);
 }
 
@@ -1511,6 +1509,32 @@ void tci_cw_keyer_tx_end()
 	tci_keyer_reset();
 }
 
+// Waits in 10 ms slices, so Esc or an abort reaches the radio at once.
+static void tci_keyer_wait(int ms, const bool &stopflag)
+{
+	for (int t = 0; t < ms && !stopflag && trx_state == STATE_TX; t += 10)
+		MilliSleep(ms - t < 10 ? ms - t : 10);
+}
+
+static double tci_keyer_unit_ms()
+{
+	return 1200.0 / (progdefaults.CWspeed > 5 ? progdefaults.CWspeed : 5);
+}
+
+// The word gap after a word sent without it. The radio keys about 0.19-0.25 s
+// behind this echo (AetherSDR with a FLEX-8400, 2026-12-15). Text sent 7 units
+// after the last element (3 in the letter's length, 4 here), and never sooner
+// than 0.3 s, finds the radio stopped, so it pauses instead of joining words.
+static void tci_keyer_echo_gap(const bool &stopflag)
+{
+	for (size_t i = 0; i < tci_keyer.gap.size(); i++)
+		put_echo_char(static_cast<unsigned char>(tci_keyer.gap[i]));
+	double unit = tci_keyer_unit_ms();
+	double ms = 4 * unit > 300 - 3 * unit ? 4 * unit : 300 - 3 * unit;
+	tci_keyer_wait(static_cast<int>(ms), stopflag);
+	tci_keyer.gap.clear();
+}
+
 // One step of a TCI-keyed over: take in text while the radio is on its last
 // word, send what is ready, then echo one character and wait its Morse length.
 static int tci_keyer_tx_process(bool &stopflag)
@@ -1546,6 +1570,10 @@ static int tci_keyer_tx_process(bool &stopflag)
 	}
 
 	if (tci_keyer.keyed.empty()) {
+		if (!tci_keyer.gap.empty()) {
+			tci_keyer_echo_gap(stopflag);
+			return 0;
+		}
 		if (tci_keyer.etx) {
 			tci_keyer_reset();
 			put_echo_char('\n');
@@ -1561,12 +1589,7 @@ static int tci_keyer_tx_process(bool &stopflag)
 	tci_keyer.keyed.erase(0, 1);
 	put_echo_char(static_cast<unsigned char>(c));
 	int units = tci_morse->tx_length(tci_is_space(c) ? ' ' : toupper(static_cast<unsigned char>(c)));
-	double wpm = progdefaults.CWspeed > 5 ? progdefaults.CWspeed : 5;
-	// In 10 ms slices, so Esc or an abort reaches the radio without waiting
-	// for the end of a long character.
-	int ms = units > 0 ? static_cast<int>(units * 1200.0 / wpm) : 0;
-	for (int t = 0; t < ms && !stopflag && trx_state == STATE_TX; t += 10)
-		MilliSleep(ms - t < 10 ? ms - t : 10);
+	tci_keyer_wait(units > 0 ? static_cast<int>(units * tci_keyer_unit_ms()) : 0, stopflag);
 	return 0;
 }
 

@@ -97,13 +97,20 @@ flrig DTR/RTS keying, a WinKeyer or nanoIO still come first; fldigi then shows
   radio (it reads up to a word ahead). Once the radio has it, a line says the
   Backspace came too late. Other control characters are not sent; a line names
   each.
+- **Transmit slice:** fldigi names its own receiver in `CW_MACROS`, as TCI 2.1
+  defines. A server that keys its transmit slice instead sends the CW on that
+  slice's frequency, so make fldigi's receiver the transmit slice before you
+  send. fldigi cannot check this: TCI 2.1's `tx_enable` says whether a receiver
+  may transmit, not which one does.
 - **No TCI connection:** the over ends with a line naming the text not sent.
 
 What AetherSDR (main, December 2026) does with these commands, measured with a
 FLEX-8400 into a dummy load: `|SK|` and `|KN|` are keyed as two separate letters;
 a space at the end of the text is dropped; on a FLEX radio the macro speed is
 also the paddle speed. From AetherSDR's source: a space at the start of the text
-is dropped too, and `CW_MACROS_STOP` clears the CW text of every TCI client.
+is dropped too, `CW_MACROS_STOP` clears the CW text of every TCI client, and the
+receiver number in `CW_MACROS` is checked but not used to pick the slice, so the
+CW goes out on the radio's transmit slice.
 AetherSDR's demo radio has no CW keyer and refuses the text. Not yet tried with
 ExpertSDR3 / SunSDR.
 

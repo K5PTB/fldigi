@@ -5256,10 +5256,12 @@ progdefaults.CW_KEYLINE_changed = true;} open
 	btn_use_KNWDkeying->value(0);
 	btn_use_ICOMkeying->value(0);
 	btn_use_YAESUkeying->value(0);
+	btn_use_TCIkeying->value(0);
 	progdefaults.use_ELCTkeying = 0;
 	progdefaults.use_ICOMkeying = 0;
 	progdefaults.use_KNWDkeying = 0;
 	progdefaults.use_YAESUkeying = 0;
+	progdefaults.use_TCIkeying = 0;
   }
 } else {
   close_CW_KEYLINE();
@@ -5280,15 +5282,16 @@ progdefaults.CW_KEYLINE_changed = true;} open
       }
     }
     Fl_Group {} {
-      label {Modem/CW/CAT Keying}
+      label {Modem/CW/CAT/TCI Keying}
       xywh {200 0 600 350} box ENGRAVED_BOX align 21 hide
-      code0 {CONFIG_PAGE *p = new CONFIG_PAGE(o, _("Modem/CW/CAT keying"));}
+      code0 {CONFIG_PAGE *p = new CONFIG_PAGE(o, _("Modem/CW/CAT\\\\/TCI keying"));}
       code1 {config_pages.push_back(p);}
-      code2 {tab_tree->add(_("Modem/CW/CAT keying"));}
+      code2 {tab_tree->add(_("Modem/CW/CAT\\\\/TCI keying"));}
     } {
       Fl_Box {} {
         label {CW keying using CAT command strings.  Available for supported transceivers.
 Use with RigCAT or flrig transceiver control.  A separate serial port is NOT needed.
+TCI: the CW text goes to the TCI server's keyer; connect to it under Rig Control.
 
 Disable CAT PTT if transceiver interprets that as a keydown command (e.g. TS480).
 Recommend setting transceiver to either semi or full break-in.
@@ -5303,9 +5306,11 @@ if (o->value()) {
   btn_use_ELCTkeying->value(0);
   btn_use_KNWDkeying->value(0);
   btn_use_YAESUkeying->value(0);
+  btn_use_TCIkeying->value(0);
   progdefaults.use_ELCTkeying = 0;
   progdefaults.use_KNWDkeying = 0;
   progdefaults.use_YAESUkeying = 0;
+  progdefaults.use_TCIkeying = 0;
   close_CW_KEYLINE();
   progStatus.useCW_KEYLINE = 0;
   btn_cw_dtr_calibrate->value(0);
@@ -5328,9 +5333,11 @@ if (o->value()) {
   btn_use_YAESUkeying->value(0);
   btn_use_ICOMkeying->value(0);
   btn_use_KNWDkeying->value(0);
+  btn_use_TCIkeying->value(0);
   progdefaults.use_YAESUkeying = 0;
   progdefaults.use_ICOMkeying = 0;
   progdefaults.use_KNWDkeying = 0;
+  progdefaults.use_TCIkeying = 0;
   close_CW_KEYLINE();
   progStatus.useCW_KEYLINE = 0;
   btn_cw_dtr_calibrate->value(0);
@@ -5346,9 +5353,11 @@ if (o->value()) {
   btn_use_YAESUkeying->value(0);
   btn_use_ICOMkeying->value(0);
   btn_use_ELCTkeying->value(0);
+  btn_use_TCIkeying->value(0);
   progdefaults.use_YAESUkeying = 0;
   progdefaults.use_ICOMkeying = 0;
   progdefaults.use_ELCTkeying = 0;
+  progdefaults.use_TCIkeying = 0;
   close_CW_KEYLINE();
   progStatus.useCW_KEYLINE = 0;
   btn_cw_dtr_calibrate->value(0);
@@ -5364,9 +5373,11 @@ if (o->value()) {
   btn_use_ELCTkeying->value(0);
   btn_use_KNWDkeying->value(0);
   btn_use_ICOMkeying->value(0);
+  btn_use_TCIkeying->value(0);
   progdefaults.use_ELCTkeying = 0;
   progdefaults.use_KNWDkeying = 0;
   progdefaults.use_ICOMkeying = 0;
+  progdefaults.use_TCIkeying = 0;
   close_CW_KEYLINE();
   progStatus.useCW_KEYLINE = 0;
   btn_cw_dtr_calibrate->value(0);
@@ -5374,6 +5385,27 @@ if (o->value()) {
 progdefaults.changed=true;}
         xywh {637 216 70 15} down_box DOWN_BOX
         code0 {o->value(progdefaults.use_YAESUkeying);}
+      }
+      Fl_Check_Button btn_use_TCIkeying {
+        label TCI
+        callback {progdefaults.use_TCIkeying = o->value();
+if (o->value()) {
+  btn_use_ELCTkeying->value(0);
+  btn_use_KNWDkeying->value(0);
+  btn_use_ICOMkeying->value(0);
+  btn_use_YAESUkeying->value(0);
+  progdefaults.use_ELCTkeying = 0;
+  progdefaults.use_KNWDkeying = 0;
+  progdefaults.use_ICOMkeying = 0;
+  progdefaults.use_YAESUkeying = 0;
+  close_CW_KEYLINE();
+  progStatus.useCW_KEYLINE = 0;
+  btn_cw_dtr_calibrate->value(0);
+  }
+progdefaults.changed=true;}
+        tooltip {Send the CW text to the TCI server's keyer (CW_MACROS);
+the radio keys the Morse.  Connect to the server under Rig Control.} xywh {637 192 70 15} down_box DOWN_BOX
+        code0 {o->value(progdefaults.use_TCIkeying);}
       }
       Fl_Check_Button btn_CAT_CW_disable_ptt {
         label {Disable CAT PTT}

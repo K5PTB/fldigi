@@ -300,6 +300,9 @@
         ELEM_(bool, use_YAESUkeying, "USE_YAESUKEYING",                                 \
               "0 - false, 1 - true",                                                    \
               0)                                                                        \
+        ELEM_(bool, use_TCIkeying, "USE_TCIKEYING",                                     \
+              "0 - false, 1 - true; CW text to the TCI server's keyer",                 \
+              0)                                                                        \
         ELEM_(int, CATkeying_compensation, "CATKEYINGCOMP",                             \
               "compensate delays in CW CAT keying (msecs)",                             \
               0)                                                                        \

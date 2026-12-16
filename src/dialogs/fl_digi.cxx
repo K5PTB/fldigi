@@ -10594,6 +10594,7 @@ void set_default_btn_color()
 		btn_use_ELCTkeying,
 		btn_use_KNWDkeying,
 		btn_use_YAESUkeying,
+		btn_use_TCIkeying,
 		btn_CAT_CW_disable_ptt,
 		valDominoEX_FILTER,
 		chkDominoEX_FEC,

@@ -1283,6 +1283,7 @@ static struct {
 	bool gap_owed;		// a send dropped a word gap: send more once keyed is empty
 	bool etx;		// end of the over requested
 	bool started;		// the over's first step has run
+	bool bypass_reported;	// the "not used" line was shown this over
 } tci_keyer;
 
 static cMorse *tci_morse = 0;
@@ -1298,6 +1299,7 @@ static void tci_keyer_reset()
 	tci_keyer.gap_owed = false;
 	tci_keyer.etx = false;
 	tci_keyer.started = false;
+	tci_keyer.bypass_reported = false;
 }
 
 static bool tci_keyer_in_use()
@@ -1477,6 +1479,18 @@ void tci_cw_keyer_speed_report(int wpm)
 	Fl::awake(tci_keyer_apply_speed, reinterpret_cast<void *>(static_cast<intptr_t>(wpm)));
 }
 
+// "TCI" is ticked but flrig, WinKeyer or nanoIO keying comes first in
+// tx_process(): one line per over, so the radio's idle keyer is explained.
+static void tci_keyer_bypassed()
+{
+	if (tci_keyer.bypass_reported)
+		return;
+	tci_keyer.bypass_reported = true;
+	const char *other = progdefaults.use_FLRIGkeying ? "flrig DTR/RTS keying" :
+	                    progStatus.WK_online ? "WinKeyer" : "nanoIO";
+	tci_keyer_report(std::string("TCI keyer not used: ") + other + " is on and keys this over");
+}
+
 // Stops the radio's keyer while it still has text from this over: AetherSDR's
 // CW_MACROS_STOP clears every client's CW text, so it is not sent otherwise.
 static void tci_keyer_stop()
@@ -1560,6 +1574,8 @@ int cw::tx_process()
 {
 	if (tci_keyer_in_use())
 		return tci_keyer_tx_process(stopflag);
+	if (progdefaults.use_TCIkeying)
+		tci_keyer_bypassed();
 
 	int c = get_tx_char();
 	if (c == GET_TX_CHAR_NODATA) {

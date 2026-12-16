@@ -1535,6 +1535,30 @@ static void tci_keyer_echo_gap(const bool &stopflag)
 	tci_keyer.gap.clear();
 }
 
+// Erases the last character of s: a whole UTF-8 sequence, or the CR LF that a
+// typed newline reads as.
+static void tci_erase_last(std::string &s)
+{
+	size_t i = s.size() - 1;
+	while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80)
+		i--;
+	if (s[i] == '\n' && i > 0 && s[i - 1] == '\r')
+		i--;
+	s.erase(i);
+}
+
+// Backspace takes back the last character fldigi read. That works while the
+// character still waits here; once it is sent, the radio has it.
+static void tci_keyer_backspace()
+{
+	if (!tci_keyer.pending.empty())
+		tci_erase_last(tci_keyer.pending);
+	else if (!tci_keyer.gap.empty())
+		tci_erase_last(tci_keyer.gap);
+	else
+		tci_keyer_report("TCI keyer: Backspace too late, the radio already has that text");
+}
+
 // One step of a TCI-keyed over: take in text while the radio is on its last
 // word, send what is ready, then echo one character and wait its Morse length.
 static int tci_keyer_tx_process(bool &stopflag)
@@ -1559,7 +1583,13 @@ static int tci_keyer_tx_process(bool &stopflag)
 			tci_keyer.etx = true;
 		else if (c < 0)
 			break;
-		else
+		else if (c == '\b')
+			tci_keyer_backspace();
+		else if ((c < 0x20 && !tci_is_space(static_cast<char>(c))) || c == 0x7F) {
+			char msg[64];
+			snprintf(msg, sizeof(msg), "TCI keyer: control character 0x%02X not sent", c);
+			tci_keyer_report(msg);
+		} else
 			tci_keyer.pending += static_cast<char>(c);
 	}
 

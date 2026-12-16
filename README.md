@@ -93,6 +93,10 @@ flrig DTR/RTS keying, a WinKeyer or nanoIO still come first; fldigi then shows
   fldigi's WPM. The radio times the real Morse, so the echo can run slightly
   ahead of the air. `^r` clears the transmit pane when fldigi reads it, about one
   word before the radio has keyed it.
+- **Backspace:** takes back a character fldigi has read but not yet sent to the
+  radio (it reads up to a word ahead). Once the radio has it, a line says the
+  Backspace came too late. Other control characters are not sent; a line names
+  each.
 - **No TCI connection:** the over ends with a line naming the text not sent.
 
 What AetherSDR (main, December 2026) does with these commands, measured with a

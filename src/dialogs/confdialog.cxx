@@ -4150,10 +4150,12 @@ static void cb_btn_CW_KEYLINE_connect(Fl_Light_Button* o, void*) {
   	btn_use_KNWDkeying->value(0);
   	btn_use_ICOMkeying->value(0);
   	btn_use_YAESUkeying->value(0);
+  	btn_use_TCIkeying->value(0);
   	progdefaults.use_ELCTkeying = 0;
   	progdefaults.use_ICOMkeying = 0;
   	progdefaults.use_KNWDkeying = 0;
   	progdefaults.use_YAESUkeying = 0;
+  	progdefaults.use_TCIkeying = 0;
     }
   } else {
     close_CW_KEYLINE();
@@ -4177,9 +4179,11 @@ static void cb_btn_use_ICOMkeying(Fl_Check_Button* o, void*) {
     btn_use_ELCTkeying->value(0);
     btn_use_KNWDkeying->value(0);
     btn_use_YAESUkeying->value(0);
+    btn_use_TCIkeying->value(0);
     progdefaults.use_ELCTkeying = 0;
     progdefaults.use_KNWDkeying = 0;
     progdefaults.use_YAESUkeying = 0;
+    progdefaults.use_TCIkeying = 0;
     close_CW_KEYLINE();
     progStatus.useCW_KEYLINE = 0;
     btn_cw_dtr_calibrate->value(0);
@@ -4202,9 +4206,11 @@ static void cb_btn_use_ELCTkeying(Fl_Check_Button* o, void*) {
     btn_use_YAESUkeying->value(0);
     btn_use_ICOMkeying->value(0);
     btn_use_KNWDkeying->value(0);
+    btn_use_TCIkeying->value(0);
     progdefaults.use_YAESUkeying = 0;
     progdefaults.use_ICOMkeying = 0;
     progdefaults.use_KNWDkeying = 0;
+    progdefaults.use_TCIkeying = 0;
     close_CW_KEYLINE();
     progStatus.useCW_KEYLINE = 0;
     btn_cw_dtr_calibrate->value(0);
@@ -4220,9 +4226,11 @@ static void cb_btn_use_KNWDkeying(Fl_Check_Button* o, void*) {
     btn_use_YAESUkeying->value(0);
     btn_use_ICOMkeying->value(0);
     btn_use_ELCTkeying->value(0);
+    btn_use_TCIkeying->value(0);
     progdefaults.use_YAESUkeying = 0;
     progdefaults.use_ICOMkeying = 0;
     progdefaults.use_ELCTkeying = 0;
+    progdefaults.use_TCIkeying = 0;
     close_CW_KEYLINE();
     progStatus.useCW_KEYLINE = 0;
     btn_cw_dtr_calibrate->value(0);
@@ -4238,9 +4246,31 @@ static void cb_btn_use_YAESUkeying(Fl_Check_Button* o, void*) {
     btn_use_ELCTkeying->value(0);
     btn_use_KNWDkeying->value(0);
     btn_use_ICOMkeying->value(0);
+    btn_use_TCIkeying->value(0);
     progdefaults.use_ELCTkeying = 0;
     progdefaults.use_KNWDkeying = 0;
     progdefaults.use_ICOMkeying = 0;
+    progdefaults.use_TCIkeying = 0;
+    close_CW_KEYLINE();
+    progStatus.useCW_KEYLINE = 0;
+    btn_cw_dtr_calibrate->value(0);
+    }
+  progdefaults.changed=true;
+}
+
+Fl_Check_Button *btn_use_TCIkeying=(Fl_Check_Button *)0;
+
+static void cb_btn_use_TCIkeying(Fl_Check_Button* o, void*) {
+  progdefaults.use_TCIkeying = o->value();
+  if (o->value()) {
+    btn_use_ELCTkeying->value(0);
+    btn_use_KNWDkeying->value(0);
+    btn_use_ICOMkeying->value(0);
+    btn_use_YAESUkeying->value(0);
+    progdefaults.use_ELCTkeying = 0;
+    progdefaults.use_KNWDkeying = 0;
+    progdefaults.use_ICOMkeying = 0;
+    progdefaults.use_YAESUkeying = 0;
     close_CW_KEYLINE();
     progStatus.useCW_KEYLINE = 0;
     btn_cw_dtr_calibrate->value(0);
@@ -13740,15 +13770,16 @@ Fl_Double_Window* ConfigureDialog() {
       tab_tree->add(_("Modem/CW/DTR-RTS keying"));
       o->end();
     } // Fl_Group* o
-    { Fl_Group* o = new Fl_Group(200, 0, 600, 350, gettext("Modem/CW/CAT Keying"));
+    { Fl_Group* o = new Fl_Group(200, 0, 600, 350, gettext("Modem/CW/CAT/TCI Keying"));
       o->box(FL_ENGRAVED_BOX);
       o->align(Fl_Align(FL_ALIGN_TOP_LEFT|FL_ALIGN_INSIDE));
       o->hide();
       { Fl_Box* o = new Fl_Box(213, 23, 575, 140, gettext("CW keying using CAT command strings.  Available for supported transceivers.\n"
 "Use with RigCAT or flrig transceiver control.  A separate serial port is NOT n"
-"eeded.\n\nDisable CAT PTT if transceiver interprets that as a keydown command "
-"(e.g. TS480).\nRecommend setting transceiver to either semi or full break-in."
-"\n\nEnter correct CIV address for Icom transceivers."));
+"eeded.\nTCI: the CW text goes to the TCI server\'s keyer; connect to it under "
+"Rig Control.\n\nDisable CAT PTT if transceiver interprets that as a keydown co"
+"mmand (e.g. TS480).\nRecommend setting transceiver to either semi or full brea"
+"k-in.\n\nEnter correct CIV address for Icom transceivers."));
         o->box(FL_THIN_DOWN_BOX);
         o->color(FL_LIGHT3);
         o->selection_color(FL_LIGHT3);
@@ -13781,15 +13812,22 @@ Fl_Double_Window* ConfigureDialog() {
         btn_use_YAESUkeying->callback((Fl_Callback*)cb_btn_use_YAESUkeying);
         o->value(progdefaults.use_YAESUkeying);
       } // Fl_Check_Button* btn_use_YAESUkeying
+      { Fl_Check_Button* o = btn_use_TCIkeying = new Fl_Check_Button(637, 192, 70, 15, gettext("TCI"));
+        btn_use_TCIkeying->tooltip(gettext("Send the CW text to the TCI server\'s keyer (CW_MACROS);\nthe radio keys the "
+"Morse.  Connect to the server under Rig Control."));
+        btn_use_TCIkeying->down_box(FL_DOWN_BOX);
+        btn_use_TCIkeying->callback((Fl_Callback*)cb_btn_use_TCIkeying);
+        o->value(progdefaults.use_TCIkeying);
+      } // Fl_Check_Button* btn_use_TCIkeying
       { Fl_Check_Button* o = btn_CAT_CW_disable_ptt = new Fl_Check_Button(273, 240, 70, 15, gettext("Disable CAT PTT"));
         btn_CAT_CW_disable_ptt->tooltip(gettext("Required for some transceivers\ne.g. TS-480"));
         btn_CAT_CW_disable_ptt->down_box(FL_DOWN_BOX);
         btn_CAT_CW_disable_ptt->callback((Fl_Callback*)cb_btn_CAT_CW_disable_ptt);
         o->value(progdefaults.CATkeying_disable_ptt);
       } // Fl_Check_Button* btn_CAT_CW_disable_ptt
-      CONFIG_PAGE *p = new CONFIG_PAGE(o, _("Modem/CW/CAT keying"));
+      CONFIG_PAGE *p = new CONFIG_PAGE(o, _("Modem/CW/CAT\\/TCI keying"));
       config_pages.push_back(p);
-      tab_tree->add(_("Modem/CW/CAT keying"));
+      tab_tree->add(_("Modem/CW/CAT\\/TCI keying"));
       o->end();
     } // Fl_Group* o
     { Fl_Group* o = new Fl_Group(200, 0, 600, 350, gettext("Modem/CW/Compensation"));

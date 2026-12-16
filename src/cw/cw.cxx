@@ -30,7 +30,10 @@
 
 #include <config.h>
 
+#include <atomic>
+#include <cmath>
 #include <cstring>
+#include <cstdint>
 #include <string>
 #include <stdio.h>
 #include <iostream>
@@ -72,6 +75,8 @@
 #include "KYkeying.h"
 #include "ICOMkeying.h"
 #include "YAESUkeying.h"
+#include "TCIkeying.h"
+#include "tci_io.h"
 
 #include "audio_alert.h"
 
@@ -236,6 +241,8 @@ std::string cw::find_winner (float *inbuf, int twodots)
 	return sc;
 }
 
+static void tci_keyer_reset();	// TCI keyer, defined before cw::tx_process()
+
 void cw::tx_init()
 {
 	phaseacc = 0;
@@ -248,6 +255,8 @@ void cw::tx_init()
 	ovhd_symbols = 0;
 
 	maxval = 0.0;
+
+	tci_keyer_reset();
 }
 
 void cw::rx_init()
@@ -1264,8 +1273,363 @@ void cw::send_ch(int ch)
 // Read characters from screen and send them out the sound card.
 // This is called repeatedly from a thread during tx.
 //=======================================================================
+// TCI keyer (CW CAT keying "TCI"): the radio's keyer times the Morse. fldigi
+// sends the text with CW_MACROS one word ahead of what the radio is keying
+// and paces only its echo, by each character's Morse length at fldigi's WPM.
+// Runs on the transmit thread only.
+static struct {
+	std::string pending;	// read from the transmit text, not sent yet
+	std::string keyed;	// sent, not echoed yet: what the radio still has to key
+	std::string gap;	// the word gap a send left out: echoed and waited for once keyed is empty
+	bool etx;		// end of the over requested
+	bool started;		// the over's first step has run
+	bool bypass_reported;	// the "not used" line was shown this over
+} tci_keyer;
+
+static cMorse *tci_morse = 0;
+
+// Text taken in per step at most. CW's QSK test mode never runs out of
+// characters, and a run with no space never makes a word.
+static const size_t TCI_KEYER_MAX_PENDING = 200;
+
+static void tci_keyer_reset()
+{
+	tci_keyer.pending.clear();
+	tci_keyer.keyed.clear();
+	tci_keyer.gap.clear();
+	tci_keyer.etx = false;
+	tci_keyer.started = false;
+	tci_keyer.bypass_reported = false;
+}
+
+static bool tci_keyer_in_use()
+{
+	return progdefaults.use_TCIkeying && !progdefaults.use_FLRIGkeying &&
+	       !progStatus.WK_online && !use_nanoIO;
+}
+
+static bool tci_is_space(char c)
+{
+	return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+}
+
+// Index of the first space after the last whole word in s, or 0 if no word
+// has ended yet.
+static size_t tci_last_word_end(const std::string &s)
+{
+	size_t end = 0;
+	for (size_t i = 1; i < s.size(); i++)
+		if (tci_is_space(s[i]) && !tci_is_space(s[i - 1]))
+			end = i;
+	return end;
+}
+
+// True when splitting s now would send a whole word and its gap.
+static bool tci_word_ready(const std::string &s)
+{
+	return tci_cw_split(s, false).send.find_first_of(" \n\r\t") != std::string::npos;
+}
+
+static void tci_keyer_report(const std::string &msg)
+{
+	LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+	put_status(msg.c_str(), 10.0);
+	REQ(&FTextBase::addstr, ReceiveText, msg + "\n", FTextBase::CTRL);
+}
+
+bool tci_cw_keyer_active()
+{
+	return active_modem && active_modem->get_mode() == MODE_CW && tci_keyer_in_use();
+}
+
+static bool tci_keyer_keyed = false;		// trx thread only
+static bool tci_keyer_audio_reported = false;
+
+void tci_cw_keyer_keydown(bool tx)
+{
+	tci_keyer_keyed = tx && tci_cw_keyer_active();
+	tci_keyer_audio_reported = false;
+	if (tci_keyer_keyed)
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL,
+		    "TCI keyer: no TRX for this over, the server's keyer keys the radio");
+}
+
+bool tci_cw_keyer_over()
+{
+	return tci_keyer_keyed;
+}
+
+void tci_cw_keyer_audio_dropped()
+{
+	if (tci_keyer_audio_reported) return;
+	tci_keyer_audio_reported = true;
+	tci_keyer_report("TCI keyer: transmit audio not sent (pretone, RSID, CW ID): "
+	                 "the TCI keyer sends text only");
+}
+
+// false = no TCI connection: nothing was sent. The line names the text and
+// everything read after it, which the over then drops.
+static bool tci_keyer_send(const std::string &text)
+{
+	if (text.empty()) return true;
+	char head[32];
+	snprintf(head, sizeof(head), "CW_MACROS:%d,", tci_receiver());
+	std::string cmd = head + tci_cw_encode(text, progdefaults.CW_prosigns) + ";";
+	if (!tci_send_checked(cmd)) {
+		tci_keyer_report("TCI keyer: not connected to a TCI server, CW not sent: " +
+		                 text + tci_keyer.pending);
+		return false;
+	}
+	tci_keyer.keyed += text;
+	return true;
+}
+
+// Sends what is ready. A word goes out with its gap once the next word has
+// begun; if the radio is about to run out first, the word goes without the
+// gap, and nothing more is sent until it is keyed and the gap has passed.
+static bool tci_keyer_feed()
+{
+	std::string &p = tci_keyer.pending;
+	if (!tci_keyer.gap.empty())
+		return true;
+	if (tci_keyer.etx) {
+		std::string out = tci_cw_split(p, true).send;
+		p.clear();
+		return tci_keyer_send(out);
+	}
+	if (tci_word_ready(p)) {
+		tci_cw_split_result r = tci_cw_split(p, false);
+		p = r.keep;
+		return tci_keyer_send(r.send);
+	}
+	if (tci_keyer.keyed.size() > 1)
+		return true;
+	size_t end = tci_last_word_end(p);
+	if (end == 0) {
+		if (p.size() < TCI_KEYER_MAX_PENDING)
+			return true;
+		tci_cw_split_result r = tci_cw_split(p, false);
+		p = r.keep;
+		return tci_keyer_send(r.send);
+	}
+	size_t rest = end;
+	while (rest < p.size() && tci_is_space(p[rest]))
+		rest++;
+	std::string out = tci_cw_split(p.substr(0, end), true).send;
+	tci_keyer.gap = p.substr(end, rest - end);
+	p.erase(0, rest);
+	return tci_keyer_send(out);
+}
+
+// fldigi's CW WPM as last agreed with the server (sent by fldigi or reported
+// by the server); 0 = not yet. Any other fldigi WPM is the operator's change.
+static std::atomic<int> tci_keyer_wpm(0);
+
+// Sends the operator's WPM change, then reads the server's speed, which fldigi
+// follows (tci_cw_keyer_speed_report). The first over only reads. TCI 2.1
+// allows 1..60 WPM for CW_MACROS_SPEED.
+static void tci_keyer_sync_speed(bool over_start)
+{
+	int wpm = static_cast<int>(lround(progdefaults.CWspeed));
+	int agreed = tci_keyer_wpm.load();
+	if (agreed == 0 || wpm == agreed) {
+		if (agreed == 0)
+			tci_keyer_wpm.store(wpm);
+		if (over_start)
+			tci_send_checked("CW_MACROS_SPEED;");
+		return;
+	}
+	tci_keyer_wpm.store(wpm);
+	if (wpm < 1 || wpm > 60) {
+		char msg[96];
+		snprintf(msg, sizeof(msg), "TCI keyer: %d WPM is outside TCI 2.1's 1-60, speed not sent", wpm);
+		tci_keyer_report(msg);
+		return;
+	}
+	char cmd[32];
+	snprintf(cmd, sizeof(cmd), "CW_MACROS_SPEED:%d;", wpm);
+	if (tci_send_checked(cmd))
+		tci_send_checked("CW_MACROS_SPEED;");
+}
+
+// Main thread. CWspeed is set before the agreed value, so the keyer never
+// sees the old WPM as a change and sends it back.
+static void tci_keyer_apply_speed(void *arg)
+{
+	int wpm = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+	if (!tci_keyer_in_use())
+		return;
+	if (static_cast<int>(lround(progdefaults.CWspeed)) != wpm) {
+		progdefaults.CWspeed = wpm;
+		tci_keyer_wpm.store(wpm);
+		set_CWwpm();
+		sync_cw_parameters();
+		char msg[64];
+		snprintf(msg, sizeof(msg), "TCI keyer: CW speed %d WPM from the TCI server", wpm);
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "%s", msg);
+		put_status(msg, 5.0);
+	} else
+		tci_keyer_wpm.store(wpm);
+}
+
+void tci_cw_keyer_speed_report(int wpm)
+{
+	Fl::awake(tci_keyer_apply_speed, reinterpret_cast<void *>(static_cast<intptr_t>(wpm)));
+}
+
+// "TCI" is ticked but flrig, WinKeyer or nanoIO keying comes first in
+// tx_process(): one line per over, so the radio's idle keyer is explained.
+static void tci_keyer_bypassed()
+{
+	if (tci_keyer.bypass_reported)
+		return;
+	tci_keyer.bypass_reported = true;
+	const char *other = progdefaults.use_FLRIGkeying ? "flrig DTR/RTS keying" :
+	                    progStatus.WK_online ? "WinKeyer" : "nanoIO";
+	tci_keyer_report(std::string("TCI keyer not used: ") + other + " is on and keys this over");
+}
+
+// Stops the radio's keyer while it still has text from this over: AetherSDR's
+// CW_MACROS_STOP clears every client's CW text, so it is not sent otherwise.
+static void tci_keyer_stop()
+{
+	if (tci_keyer.keyed.empty())
+		return;
+	if (tci_send_checked("CW_MACROS_STOP;"))
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "TCI keyer: stopped, CW_MACROS_STOP sent");
+	else
+		tci_keyer_report("TCI keyer: not connected to a TCI server, CW_MACROS_STOP not sent");
+}
+
+void tci_cw_keyer_tx_end()
+{
+	if (!tci_keyer_keyed)
+		return;
+	tci_keyer_stop();
+	tci_keyer_reset();
+}
+
+// Waits in 10 ms slices, so Esc or an abort reaches the radio at once.
+static void tci_keyer_wait(int ms, const bool &stopflag)
+{
+	for (int t = 0; t < ms && !stopflag && trx_state == STATE_TX; t += 10)
+		MilliSleep(ms - t < 10 ? ms - t : 10);
+}
+
+static double tci_keyer_unit_ms()
+{
+	return 1200.0 / (progdefaults.CWspeed > 5 ? progdefaults.CWspeed : 5);
+}
+
+// The word gap after a word sent without it. The radio keys about 0.19-0.25 s
+// behind this echo (AetherSDR with a FLEX-8400, 2026-12-15). Text sent 7 units
+// after the last element (3 in the letter's length, 4 here), and never sooner
+// than 0.3 s, finds the radio stopped, so it pauses instead of joining words.
+static void tci_keyer_echo_gap(const bool &stopflag)
+{
+	for (size_t i = 0; i < tci_keyer.gap.size(); i++)
+		put_echo_char(static_cast<unsigned char>(tci_keyer.gap[i]));
+	double unit = tci_keyer_unit_ms();
+	double ms = 4 * unit > 300 - 3 * unit ? 4 * unit : 300 - 3 * unit;
+	tci_keyer_wait(static_cast<int>(ms), stopflag);
+	tci_keyer.gap.clear();
+}
+
+// Erases the last character of s: a whole UTF-8 sequence, or the CR LF that a
+// typed newline reads as.
+static void tci_erase_last(std::string &s)
+{
+	size_t i = s.size() - 1;
+	while (i > 0 && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80)
+		i--;
+	if (s[i] == '\n' && i > 0 && s[i - 1] == '\r')
+		i--;
+	s.erase(i);
+}
+
+// Backspace takes back the last character fldigi read. That works while the
+// character still waits here; once it is sent, the radio has it.
+static void tci_keyer_backspace()
+{
+	if (!tci_keyer.pending.empty())
+		tci_erase_last(tci_keyer.pending);
+	else if (!tci_keyer.gap.empty())
+		tci_erase_last(tci_keyer.gap);
+	else
+		tci_keyer_report("TCI keyer: Backspace too late, the radio already has that text");
+}
+
+// One step of a TCI-keyed over: take in text while the radio is on its last
+// word, send what is ready, then echo one character and wait its Morse length.
+static int tci_keyer_tx_process(bool &stopflag)
+{
+	if (stopflag) {
+		stopflag = false;
+		tci_keyer_stop();
+		tci_keyer_reset();
+		put_echo_char('\n');
+		return -1;
+	}
+
+	tci_keyer_sync_speed(!tci_keyer.started);
+	tci_keyer.started = true;
+
+	while (!tci_keyer.etx &&
+	       tci_keyer.keyed.find_first_of(" \n\r\t") == std::string::npos &&
+	       tci_keyer.pending.size() < TCI_KEYER_MAX_PENDING &&
+	       !tci_word_ready(tci_keyer.pending)) {
+		int c = get_tx_char();
+		if (c == GET_TX_CHAR_ETX)
+			tci_keyer.etx = true;
+		else if (c < 0)
+			break;
+		else if (c == '\b')
+			tci_keyer_backspace();
+		else if ((c < 0x20 && !tci_is_space(static_cast<char>(c))) || c == 0x7F) {
+			char msg[64];
+			snprintf(msg, sizeof(msg), "TCI keyer: control character 0x%02X not sent", c);
+			tci_keyer_report(msg);
+		} else
+			tci_keyer.pending += static_cast<char>(c);
+	}
+
+	if (!tci_keyer_feed()) {
+		tci_keyer_reset();
+		put_echo_char('\n');
+		return -1;
+	}
+
+	if (tci_keyer.keyed.empty()) {
+		if (!tci_keyer.gap.empty()) {
+			tci_keyer_echo_gap(stopflag);
+			return 0;
+		}
+		if (tci_keyer.etx) {
+			tci_keyer_reset();
+			put_echo_char('\n');
+			return -1;
+		}
+		Fl::awake();
+		MilliSleep(50);
+		return 0;
+	}
+
+	if (!tci_morse) tci_morse = new cMorse;
+	char c = tci_keyer.keyed[0];
+	tci_keyer.keyed.erase(0, 1);
+	put_echo_char(static_cast<unsigned char>(c));
+	int units = tci_morse->tx_length(tci_is_space(c) ? ' ' : toupper(static_cast<unsigned char>(c)));
+	tci_keyer_wait(units > 0 ? static_cast<int>(units * tci_keyer_unit_ms()) : 0, stopflag);
+	return 0;
+}
+
 int cw::tx_process()
 {
+	if (tci_keyer_in_use())
+		return tci_keyer_tx_process(stopflag);
+	if (progdefaults.use_TCIkeying)
+		tci_keyer_bypassed();
+
 	int c = get_tx_char();
 	if (c == GET_TX_CHAR_NODATA) {
 		if (stopflag) {
@@ -1968,6 +2332,10 @@ LOG_DEBUG("%s", "exiting calibration thread");
 void CAT_keying_calibrate()
 {
 	if (CW_CAT_thread_running) return;
+	if (progdefaults.use_TCIkeying && !progStatus.WK_online) {
+		tci_keyer_report("TCI keyer: nothing to calibrate, the radio times the Morse");
+		return;
+	}
 
 	if (pthread_create(&CW_keying_pthread, NULL, do_CAT_keying_calibrate, NULL) < 0) {
 		LOG_ERROR("CW CAT calibration thread create failed");
@@ -2045,6 +2413,10 @@ void *do_CAT_keying_test(void *args)
 void CAT_keying_test()
 {
 	if (CW_CAT_thread_running) return;
+	if (progdefaults.use_TCIkeying && !progStatus.WK_online) {
+		tci_keyer_report("TCI keyer: nothing to test, the radio times the Morse");
+		return;
+	}
 
 	if (pthread_create(&CW_keying_pthread, NULL, do_CAT_keying_test, NULL) < 0) {
 		LOG_ERROR("CW CAT calibration thread create failed");

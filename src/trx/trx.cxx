@@ -53,6 +53,7 @@
 #include "icons.h"
 #include "fft-monitor.h"
 #include "audio_alert.h"
+#include "TCIkeying.h"
 
 extern fftmon *fft_modem;
 
@@ -509,6 +510,8 @@ void trx_trx_transmit_loop()
 			if (trx_state != STATE_ABORT && trx_state != STATE_RESTART)
 				trx_state = STATE_RX;
 
+		tci_cw_keyer_tx_end();
+
 		if (ReedSolomon->assigned(active_modem->get_mode()) &&
 			progdefaults.rsid_eot_squelch && // test for RsID_EOT
 			progdefaults.TransmitRSid &&
@@ -653,9 +656,16 @@ void trx_tune_loop()
 // rigCAT PTT go through push2talk elsewhere, not through here.)
 static void set_cat_ptt(int on)
 {
-	if (progdefaults.chkUSETCIis)
+	if (progdefaults.chkUSETCIis) {
+		// An over keyed by the TCI server's keyer sends no TRX, on or off: the
+		// server's keyer keys and unkeys the radio, and AetherSDR drops a
+		// client's queued CW text on its trx:false. Tune still keys with TRX.
+		if (on)
+			tci_cw_keyer_keydown(trx_state == STATE_TX);
+		if (tci_cw_keyer_over())
+			return;
 		REQ(tci_set_ptt, on);
-	else
+	} else
 		REQ(set_flrig_ptt, on);
 }
 

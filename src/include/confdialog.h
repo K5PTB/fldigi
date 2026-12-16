@@ -483,6 +483,7 @@ extern Fl_Input *val_ICOMcivaddr;
 extern Fl_Check_Button *btn_use_ELCTkeying;
 extern Fl_Check_Button *btn_use_KNWDkeying;
 extern Fl_Check_Button *btn_use_YAESUkeying;
+extern Fl_Check_Button *btn_use_TCIkeying;
 extern Fl_Check_Button *btn_CAT_CW_disable_ptt;
 extern void CAT_keying_calibrate();
 extern Fl_Button *btn_CAT_keying_calibrate;

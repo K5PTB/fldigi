@@ -207,6 +207,73 @@ filter width, AGC gain or drive when you change mode:
   refuse the command, the reason follows. It is not a saved setting: started
   without the variable, fldigi checks every tag.
 
+## CW through the TCI server's keyer (experimental)
+
+In CW, fldigi can send its transmit text to the TCI server's own CW keyer, and
+the radio keys the Morse, instead of fldigi making CW audio and sending it as
+TCI transmit audio ([#27](https://github.com/K5PTB/fldigi/issues/27)).
+
+Tick **TCI** under **Configure → Modem → CW → CAT/TCI keying**, with TCI rig
+control on (**Rig Control → TCI**). Untick it and CW over TCI works as before.
+flrig DTR/RTS keying, a WinKeyer or nanoIO still come first; fldigi then shows
+"TCI keyer not used: …" once per over.
+
+| fldigi sends (TCI 2.1) | When |
+|---|---|
+| `CW_MACROS:<rx>,<text>;` | the over's text, one word ahead of what the radio is keying |
+| `CW_MACROS_STOP;` | Esc, the T/R button, an abort (Esc twice) or closing fldigi, while the radio still has text from the over |
+| `CW_MACROS_SPEED:<wpm>;` | when you change fldigi's WPM (1–60, the TCI 2.1 range) |
+| `CW_MACROS_SPEED;` | at the start of each over, and after fldigi sets the speed |
+
+- **Typing live:** a word goes to the radio when you type the space after it,
+  or press Ctrl+R. Nothing is heard while a word is unfinished. You can type
+  ahead: fldigi keeps one word queued ahead of the radio.
+- **Type first, then send:** type the text while on receive, then press T/R
+  (Ctrl+T) and Ctrl+R. The whole text goes in one over, and fldigi returns to
+  receive when the radio has finished. A macro with `<TX>` … `<RX>` does the
+  same in one click.
+- **Text:** written as TCI 2.1 writes CW text (section 3.2.1, "CW macro"): `:`
+  `,` `;` become `^` `~` `*`, and fldigi's prosign characters (**Configure →
+  Modem → CW → Prosigns**) become `|BT|` `|AA|` `|AS|` `|AR|` `|SK|` `|KN|`
+  `|INT|` `|HM|` `|VE|`. fldigi refuses no character: what a radio cannot key is
+  for the server to handle.
+- **Word gaps:** no send starts or ends with a space. A server may drop the
+  spaces at the edges of a command (AetherSDR does), and the word gap with them,
+  so fldigi holds back a word's last letter until the next word has begun. When
+  the radio is about to run out of text, fldigi sends the finished word without
+  its gap and waits a word gap (at least 0.3 s) before the next one, so the radio
+  pauses between the two words.
+- **PTT and audio:** fldigi sends no `TRX` in such an over; the server's keyer
+  keys and unkeys the radio. Tune still keys with `TRX`. Transmit audio (pretone,
+  RSID, CW ID) is not sent; fldigi says so once per over.
+- **Speed:** fldigi's WPM follows the server's `CW_MACROS_SPEED` (shown in the
+  status bar), so a speed changed on the radio side appears in fldigi by the
+  next over.
+- **Echo:** the receive pane echoes each character after its Morse length at
+  fldigi's WPM. The radio times the real Morse, so the echo can run slightly
+  ahead of the air. `^r` clears the transmit pane when fldigi reads it, about one
+  word before the radio has keyed it.
+- **Backspace:** takes back a character fldigi has read but not yet sent to the
+  radio (it reads up to a word ahead). Once the radio has it, a line says the
+  Backspace came too late. Other control characters are not sent; a line names
+  each.
+- **Transmit slice:** fldigi names its own receiver in `CW_MACROS`, as TCI 2.1
+  defines. A server that keys its transmit slice instead sends the CW on that
+  slice's frequency, so make fldigi's receiver the transmit slice before you
+  send. fldigi cannot check this: TCI 2.1's `tx_enable` says whether a receiver
+  may transmit, not which one does.
+- **No TCI connection:** the over ends with a line naming the text not sent.
+
+What AetherSDR (main, December 2026) does with these commands, measured with a
+FLEX-8400 into a dummy load: `|SK|` and `|KN|` are keyed as two separate letters;
+a space at the end of the text is dropped; on a FLEX radio the macro speed is
+also the paddle speed. From AetherSDR's source: a space at the start of the text
+is dropped too, `CW_MACROS_STOP` clears the CW text of every TCI client, and the
+receiver number in `CW_MACROS` is checked but not used to pick the slice, so the
+CW goes out on the radio's transmit slice.
+AetherSDR's demo radio has no CW keyer and refuses the text. Not yet tried with
+ExpertSDR3 / SunSDR.
+
 ## Reporting TCI issues — your help is appreciated
 
 TCI support here is new and under active testing. **The intent is to contribute

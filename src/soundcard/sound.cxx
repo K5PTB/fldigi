@@ -70,6 +70,7 @@
 #include "ringbuffer.h"
 #include "tci_io.h"
 #include "tcicat.h"   // tci_watchdog_active() -- throw-vs-open-pending in SoundTCI::Open()
+#include "TCIkeying.h"
 #include "debug.h"
 #include "qrunner.h"
 #include "icons.h"
@@ -2871,6 +2872,13 @@ size_t SoundTCI::Write_stereo(double* bufleft, double* bufright, size_t count)
 // is already in hand here -- no need to poll for it like Read() does.
 size_t SoundTCI::resample_write(float* buf, size_t count)
 {
+	// No TRX in an over keyed by the TCI server's keyer, so the server never
+	// pulls this audio and the write would wait; it is dropped and reported.
+	if (tci_cw_keyer_over()) {
+		tci_cw_keyer_audio_dropped();
+		return count;
+	}
+
 	double ratio = (double)TCI_AUDIO_SAMPLE_RATE / req_sample_rate;
 
 	size_t max_out = (size_t)(count * ratio) + 256;

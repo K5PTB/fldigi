@@ -72,6 +72,13 @@ flrig DTR/RTS keying, a WinKeyer or nanoIO still come first; fldigi then shows
 | `CW_MACROS_SPEED:<wpm>;` | when you change fldigi's WPM (1–60, the TCI 2.1 range) |
 | `CW_MACROS_SPEED;` | at the start of each over, and after fldigi sets the speed |
 
+- **Typing live:** a word goes to the radio when you type the space after it,
+  or press Ctrl+R. Nothing is heard while a word is unfinished. You can type
+  ahead: fldigi keeps one word queued ahead of the radio.
+- **Type first, then send:** type the text while on receive, then press T/R
+  (Ctrl+T) and Ctrl+R. The whole text goes in one over, and fldigi returns to
+  receive when the radio has finished. A macro with `<TX>` … `<RX>` does the
+  same in one click.
 - **Text:** written as TCI 2.1 writes CW text (section 3.2.1, "CW macro"): `:`
   `,` `;` become `^` `~` `*`, and fldigi's prosign characters (**Configure →
   Modem → CW → Prosigns**) become `|BT|` `|AA|` `|AS|` `|AR|` `|SK|` `|KN|`

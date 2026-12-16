@@ -528,6 +528,7 @@ fldigi_SOURCES += \
 	cw/morse.cxx \
 	cw/nanoIO.cxx \
 	cw/Nav.cxx \
+	cw/TCIkeying.cxx \
 	cw/view_cw.cxx \
 	cw/winkeyer.cxx \
 	cw/YAESUkeying.cxx \
@@ -855,6 +856,7 @@ EXTRA_fldigi_SOURCES += \
 	include/kmlserver.h \
 	include/ICOMkeying.h \
 	include/KYkeying.h \
+	include/TCIkeying.h \
 	include/YAESUkeying.h \
 	include/lgbook.h \
 	include/locator.h \

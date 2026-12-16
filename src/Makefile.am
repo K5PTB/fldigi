@@ -46,7 +46,9 @@ network/WSclient.cxx \
 include/tci_io.h \
 rigcontrol/tci_io.cxx \
 include/tcicat.h \
-rigcontrol/tcicat.cxx
+rigcontrol/tcicat.cxx \
+include/tci_macro.h \
+rigcontrol/tci_macro.cxx
 
 FLDIGI_WIN32_RES_SRC = fldigirc.rc
 

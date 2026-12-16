@@ -54,6 +54,151 @@ the `ws://` address and port (default `50001`). On a multi-slice radio, choose
 which receiver fldigi drives (for rig control **and** audio alike) under
 **Rig Control → TCI → Rig**.
 
+## Sending a TCI command from a macro: `<RIGTCI:…>`
+
+A macro button can send one TCI command to the radio, for example to set the
+filter width, AGC gain or drive when you change mode:
+
+```
+<RIGTCI:RX_FILTER_BAND:0,30,2700;>
+<RIGTCI:AGC_GAIN:0,75;>
+<RIGTCI:DRIVE:0,20;>
+```
+
+- **One command per tag**, written as the
+  [TCI Protocol 2.1](https://github.com/ExpertSDR3/TCI) specification writes
+  it, ending in `;`. For several commands, use several tags.
+- **Allowed commands (set forms only):**
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `VOLUME` | `VOLUME:dB;` | −60 … 0 dB |
+  | `MON_VOLUME` | `MON_VOLUME:dB;` | −60 … 0 dB |
+  | `MON_ENABLE` | `MON_ENABLE:true;` | `true` or `false` |
+  | `AGC_MODE` | `AGC_MODE:receiver,mode;` | `normal`, `fast` or `off` |
+  | `AGC_GAIN` | `AGC_GAIN:receiver,dB;` | −20 … 120 dB |
+  | `DRIVE` | `DRIVE:transceiver,power;` | 0 … 100 |
+  | `RX_FILTER_BAND` | `RX_FILTER_BAND:receiver,low,high;` | edges in Hz |
+  | `TUNE_DRIVE` | `TUNE_DRIVE:transceiver,power;` | 0 … 100 |
+  | `VFO` | `VFO:receiver,channel,Hz;` | channel 0 (VFO A) or 1 (VFO B); frequency in Hz |
+  | `MODULATION` | `MODULATION:receiver,mode;` | a mode the radio lists, such as `USB` |
+  | `SPOT` | `SPOT:callsign,mode,Hz,colour,text;` | colour = ARGB as one number, 0 … 4294967295 |
+
+- **Also allowed: receive and other settings (set forms only):**
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `RX_NB_ENABLE` | `RX_NB_ENABLE:receiver,state;` | noise blanker, `true` or `false` |
+  | `RX_NB_PARAM` | `RX_NB_PARAM:receiver,threshold,duration;` | threshold 1 … 100, pulse duration 1 … 300 |
+  | `RX_NR_ENABLE` | `RX_NR_ENABLE:receiver,state;` | noise reduction |
+  | `RX_ANF_ENABLE` | `RX_ANF_ENABLE:receiver,state;` | automatic notch filter |
+  | `RX_APF_ENABLE` | `RX_APF_ENABLE:receiver,state;` | analog peak filter |
+  | `RX_NF_ENABLE` | `RX_NF_ENABLE:receiver,state;` | notch filters |
+  | `RX_ANC_ENABLE` | `RX_ANC_ENABLE:receiver,state;` | adaptive noise cancellation |
+  | `RX_BIN_ENABLE` | `RX_BIN_ENABLE:receiver,state;` | pseudo stereo (binaural) |
+  | `RX_DSE_ENABLE` | `RX_DSE_ENABLE:receiver,state;` | digital surround effect (CW) |
+  | `MUTE` | `MUTE:state;` | main volume muted |
+  | `RX_MUTE` | `RX_MUTE:receiver,state;` | one receiver muted |
+  | `RX_VOLUME` | `RX_VOLUME:receiver,channel,dB;` | −60 … 0 dB |
+  | `RX_BALANCE` | `RX_BALANCE:receiver,channel,dB;` | −40 … 40 dB (negative lowers the left channel) |
+  | `SQL_ENABLE` | `SQL_ENABLE:receiver,state;` | squelch |
+  | `SQL_LEVEL` | `SQL_LEVEL:receiver,dB;` | −140 … 0 dB |
+  | `RIT_ENABLE` | `RIT_ENABLE:receiver,state;` | `true` or `false` |
+  | `RIT_OFFSET` | `RIT_OFFSET:receiver,Hz;` | offset in Hz, may be negative |
+  | `LOCK` | `LOCK:receiver,state;` | tuning lock |
+  | `DIGL_OFFSET` | `DIGL_OFFSET:Hz;` | 0 … 4000 Hz |
+  | `DIGU_OFFSET` | `DIGU_OFFSET:Hz;` | 0 … 4000 Hz |
+  | `RX_CHANNEL_ENABLE` | `RX_CHANNEL_ENABLE:receiver,channel,state;` | the second channel (VFO B) |
+  | `XIT_ENABLE` | `XIT_ENABLE:transceiver,state;` | `true` or `false` |
+  | `XIT_OFFSET` | `XIT_OFFSET:transceiver,Hz;` | offset in Hz, may be negative |
+  | `SPLIT_ENABLE` | `SPLIT_ENABLE:transceiver,state;` | `true` or `false` |
+  | `CW_KEYER_SPEED` | `CW_KEYER_SPEED:wpm;` | 1 … 60 WPM |
+  | `CW_MACROS_SPEED` | `CW_MACROS_SPEED:wpm;` | 1 … 60 WPM |
+  | `CW_MACROS_DELAY` | `CW_MACROS_DELAY:ms;` | 10 … 1000 ms |
+
+  A state is `true` or `false`; a channel is 0 (VFO A) or 1 (VFO B). Some
+  noise-reduction commands work only in some modes (the specification lists
+  them); in other modes the radio rejects the command and answers with its
+  current state. `XIT_…`,
+  `SPLIT_ENABLE` and the CW speed and delay change transmit settings; none of
+  them makes the radio transmit.
+- **Also allowed: commands that make the radio transmit (set forms only).**
+  Try them into a dummy load first.
+
+  | Command | Form | Values (TCI 2.1) |
+  |---|---|---|
+  | `TRX` | `TRX:transceiver,state;` or `TRX:transceiver,state,source;` | transmit on or off; source `tci`, `mic1`, `mic2`, `micpc` or `ecoder2` (without it, the microphone) |
+  | `TUNE` | `TUNE:transceiver,state;` | Tune carrier on or off |
+  | `KEYER` | `KEYER:transceiver,state,ms;` | CW key pressed (`true`) or released (`false`); ms = how long the state this event ends lasted (all three values needed; CW mode only) |
+  | `CW_MACROS_STOP` | `CW_MACROS_STOP;` | stops CW text the radio is sending |
+  | `CW_TERMINAL` | `CW_TERMINAL:transceiver,state;` | terminal mode: the radio stays in transmit after CW text |
+  | `CW_MACROS` | `CW_MACROS:transceiver,text;` | CW text sent by the radio's own keyer, for example `<RIGTCI:CW_MACROS:0,TU 599;>` |
+  | `CW_MSG` | `CW_MSG:transceiver,prefix,callsign,suffix;` | prefix, callsign and suffix, joined with spaces by the radio; prefix `_` = none |
+
+  `TRX`, `TUNE` and a `KEYER` press stay on until a button sends the same
+  command with `false`: make them in pairs, for example `TUNE ON`
+  (`<RIGTCI:TUNE:0,true;>`) and `TUNE OFF` (`<RIGTCI:TUNE:0,false;>`).
+  fldigi's own T/R button does not show a transmit started this way: fldigi
+  does not follow the radio's transmit reports.
+
+  CW text (`CW_MACROS`, `CW_MSG`) may hold spaces, letters, digits and signs.
+  `|SK|` joins letters into one sign and `<` lowers the speed (the
+  specification's text rules; a `>` cannot be written, it ends the tag). The
+  text is fixed: a tag cannot hold another tag such as `<CALL>`. These
+  characters are refused: `:` `,` `;` (TCI uses them to separate commands and
+  values; the specification writes them as `^` `~` `*`), and `^` `~` `*` `#`
+  `%` `{` `}` and the backtick (a FLEX-8400 driven through AetherSDR keys
+  nothing for them and, as the last character, or `{` anywhere, stays in
+  transmit with no carrier). The one-value `CW_MSG:callsign;` (correcting a
+  callsign not yet sent) is not allowed in a macro. For normal CW operating,
+  fldigi's CW mode is the way to send; these commands are for the radio's own
+  keyer.
+- **Levels are whole numbers:** `VOLUME:-12;`, not `VOLUME:-12.5;`.
+
+- **`VFO` and `MODULATION`** are useful for another receiver or VFO B. For fldigi's
+  own receiver, the `<QSY:…>` and `<RIGMODE:…>` tags already work over TCI.
+  The mode names are the radio's own (the list it sends when fldigi
+  connects); fldigi checks only that the name is letters and digits.
+- **`SPOT`** puts a callsign on the radio's panorama, for example
+  `<RIGTCI:SPOT:RN6LHF,CW,7100000,16711680,ANY_TEXT;>` (the specification's
+  example). All five values are needed. The callsign is the text written in
+  the macro: a tag cannot hold another tag such as `<CALL>`.
+- **Receiver numbers are sent as written,** if the radio has that receiver.
+  TCI counts from 0: receiver 0 is RX1, receiver 1 is RX2. They do not follow
+  the receiver chosen under **Rig Control → TCI → Rig**. A receiver or
+  transceiver number at or above the radio's count is refused. fldigi takes
+  the count the radio sends when fldigi connects, raises it when a frequency
+  or mode report arrives for a higher receiver, and does not lower it until
+  fldigi connects again.
+- **The command is sent when the macro button is clicked.** The queued forms
+  other rig tags have, `<!RIGTCI:…>` and `<@RIGTCI:…>`, are refused with a
+  message.
+- **Every outcome shows in the receive pane:** `RIGTCI sending: <command>` when
+  the command is handed to the TCI connection, or the reason nothing was sent.
+- **If a command is refused, nothing is sent.** That happens for any other
+  command, a read form (such as `VOLUME;`), a value outside the range above,
+  a level with a decimal point, a receiver the radio does not have, more than
+  one command, a missing final `;`, or when TCI is not connected or its
+  connection has just closed. A refusal also goes to the status bar
+  (visible when the VU meter is hidden).
+- **A `>` inside the tag ends it:** fldigi's macro tags end at the first `>`,
+  so the rest of the command is left in the macro text. The refusal says so.
+- **Event log:** the same lines are logged under the **Rig i/o** source in
+  **Help → Event log** (tick **Rig i/o**; it is off by default). Commands still
+  waiting to be sent when a TCI connection closes are logged there as
+  "not sent".
+- **Testing a TCI server: `RIGTCI_SEND_AS_WRITTEN=1`.** When fldigi is started
+  with this environment variable (for example `RIGTCI_SEND_AS_WRITTEN=1 fldigi`
+  on Linux or macOS), a tag is sent as written whenever TCI is connected and
+  the tag holds one command ending in `;`. The command itself is not checked
+  (the list, the values, the receiver count, spaces), so any command can be
+  sent, including commands that make the radio transmit: use it only for
+  testing, into a dummy load. The queued forms stay refused. The first tag
+  shows a line saying the mode is on; each send shows
+  `RIGTCI sending as written: <command>`, and when the normal checks would
+  refuse the command, the reason follows. It is not a saved setting: started
+  without the variable, fldigi checks every tag.
+
 ## Reporting TCI issues — your help is appreciated
 
 TCI support here is new and under active testing. **The intent is to contribute

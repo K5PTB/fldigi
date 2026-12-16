@@ -58,12 +58,15 @@
 #include "strutil.h"
 #include "threads.h"
 #include "squelch_status.h"
+#include "tci_io.h"
+#include "tci_macro.h"
 
 #include <FL/Fl.H>
 #include <FL/filename.H>
 #include "fileselect.h"
 
 #include <ctime>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <unistd.h>
@@ -2508,6 +2511,139 @@ static void pFLRIG(std::string &s, size_t &i, size_t endbracket)
 	std::string cmd = s.substr(start + 1, s.length() - start - 2);
 	xmlrpc_send_command(cmd);
 
+	substitute(s, i, endbracket, "");
+}
+
+enum rigtci_outcome { RIGTCI_SENT, RIGTCI_SENT_UNCHECKED, RIGTCI_REFUSED };
+
+// One line about a <RIGTCI:> tag, in the receive pane and the event log
+// (Rig i/o source); a refusal also goes to the status bar. The receive-pane
+// line is the one always seen -- with fldigi's default settings the VU meter
+// hides the status bar and the Rig i/o log source is off. Written the way
+// postQueue() writes its notices.
+static void rigtci_report(const std::string &msg, rigtci_outcome outcome)
+{
+	if (outcome == RIGTCI_REFUSED) {
+		LOG(debug::ERROR_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+		put_status(msg.c_str(), 10.0);
+	} else if (outcome == RIGTCI_SENT_UNCHECKED)
+		LOG(debug::WARN_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+	else
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "%s", msg.c_str());
+	const std::string line = msg + "\n";
+	if (active_modem->get_mode() == MODE_IFKP)
+		ifkp_rx_text->addstr(line, FTextBase::CTRL);
+	else if (active_modem->get_mode() == MODE_FSQ)
+		fsq_rx_text->addstr(line, FTextBase::CTRL);
+	else
+		ReceiveText->addstr(line, FTextBase::CTRL);
+}
+
+// true if a macro tag starts at s[p]: '<', then a letter, '!' or '@', then
+// letters, digits, '+', '-' or '_', ending in ':' or '>' (<CALL>, <QSY+:...>).
+static bool rigtci_tag_at(const std::string &s, size_t p)
+{
+	if (p + 1 >= s.size() || s[p] != '<') return false;
+	const char c = s[p + 1];
+	if (!isupper((unsigned char)c) && c != '!' && c != '@') return false;
+	for (size_t q = p + 2; q < s.size(); q++) {
+		const char d = s[q];
+		if (d == ':' || d == '>') return true;
+		if (!isupper((unsigned char)d) && !isdigit((unsigned char)d) &&
+		    d != '+' && d != '-' && d != '_')
+			return false;
+	}
+	return false;
+}
+
+// RIGTCI_SEND_AS_WRITTEN=1 in fldigi's environment turns on the mode for
+// probing a TCI server: a tag is sent as written when TCI is connected and the
+// tag holds one command ending in ';'. Read once; not a saved setting.
+static bool rigtci_as_written()
+{
+	static const bool on = [] {
+		const char *e = getenv("RIGTCI_SEND_AS_WRITTEN");
+		return e && std::string(e) == "1";
+	}();
+	return on;
+}
+
+// <RIGTCI:CMD:args;> -- send one TCI 2.1 set command to the radio (#16).
+// The command is checked first (tci_macro.cxx; with RIGTCI_SEND_AS_WRITTEN=1
+// only its form); every outcome -- refused, not connected, connection lost,
+// or handed to the connection -- gets a line from rigtci_report(). Runs when
+// the macro is clicked.
+static void pRIGTCI(std::string &s, size_t &i, size_t endbracket)
+{
+	if (within_exec) {
+		substitute(s, i, endbracket, "");
+		return;
+	}
+	// Only this tag's own text, between "<RIGTCI:" and '>'.
+	const size_t start = i + sizeof("<RIGTCI:") - 1;
+	const std::string cmd =
+		(endbracket > start) ? s.substr(start, endbracket - start) : "";
+
+	// The receiver count is known only while connected; offline it is left
+	// out and the "not connected" line below says why nothing was sent.
+	const bool tci_up = progdefaults.chkUSETCIis && tci_connected();
+	const int trx = tci_up ? tci_trx_count() : 0;
+
+	// As-written mode checks only the tag's form; what the full check says is
+	// kept and shown beside the send.
+	const bool as_written = rigtci_as_written();
+	static bool announced = false;
+	if (as_written && !announced) {
+		announced = true;
+		rigtci_report("RIGTCI: RIGTCI_SEND_AS_WRITTEN=1 -- tags are sent as written;"
+		              " only TCI connected and one command ending in ; are checked",
+		              RIGTCI_SENT_UNCHECKED);
+	}
+	std::string why = as_written ? tci_macro_frame_check(cmd)
+	                             : tci_macro_check(cmd, trx);
+	const std::string skipped =
+		(as_written && why.empty()) ? tci_macro_check(cmd, trx) : "";
+
+	if (!why.empty()) {
+		// The macro expander ends a tag at the first '>', so a '>' inside the
+		// command cuts it there and leaves the rest as macro text. Say so when
+		// the rest still holds the tag's real end, ";>", before any other tag.
+		if (cmd.empty() || cmd[cmd.size() - 1] != ';') {
+			const size_t real_end = s.find(";>", endbracket);
+			bool cut = (real_end != std::string::npos);
+			for (size_t p = endbracket + 1; cut && p < real_end; p++)
+				if (rigtci_tag_at(s, p)) cut = false;
+			if (cut)
+				why += " -- a '>' inside the tag ends it, so the rest is left"
+				       " in the macro text";
+		}
+		rigtci_report("RIGTCI refused: " + why, RIGTCI_REFUSED);
+	} else if (!tci_up)
+		rigtci_report("RIGTCI not sent, TCI not connected: " + cmd, RIGTCI_REFUSED);
+	else if (!tci_send_checked(cmd))
+		rigtci_report("RIGTCI not sent, TCI connection lost: " + cmd, RIGTCI_REFUSED);
+	else if (as_written && !skipped.empty())
+		rigtci_report("RIGTCI sending as written: " + cmd +
+		              " -- strict mode refuses: " + skipped, RIGTCI_SENT_UNCHECKED);
+	else if (as_written)
+		rigtci_report("RIGTCI sending as written: " + cmd, RIGTCI_SENT);
+	else
+		rigtci_report("RIGTCI sending: " + cmd, RIGTCI_SENT);
+	substitute(s, i, endbracket, "");
+}
+
+// <!RIGTCI:...> and <@RIGTCI:...> are not supported: RIGTCI runs only when
+// the button is clicked. Refuse with a line instead of leaving the text in
+// the macro, where it would be typed or transmitted.
+static void pRIGTCInotQueued(std::string &s, size_t &i, size_t endbracket)
+{
+	if (within_exec) {
+		substitute(s, i, endbracket, "");
+		return;
+	}
+	rigtci_report("RIGTCI refused: " + s.substr(i, 2) + "RIGTCI:...> is not"
+	              " supported; <RIGTCI:...> runs when the button is clicked",
+	              RIGTCI_REFUSED);
 	substitute(s, i, endbracket, "");
 }
 
@@ -5039,6 +5175,7 @@ static const MTAGS mtags[] = {
 	{"<VER>",		pVER},
 	{"<RIGCAT:",	pRIGCAT},
 	{"<FLRIG:",		pFLRIG},
+	{"<RIGTCI:",	pRIGTCI},
 	{"<CNTR>",		pCNTR},
 	{"<DECR>",		pDECR},
 	{"<INCR>",		pINCR},
@@ -5147,6 +5284,7 @@ static const MTAGS mtags[] = {
 	{"<!TXATTEN:",	pTxQueTXATTEN},
 	{"<!RIGCAT:",	pTxQueRIGCAT},
 	{"<!FLRIG:",	pTxQueFLRIG},
+	{"<!RIGTCI:",	pRIGTCInotQueued},
 	{"<!PUSH",		pTxQuePUSH},
 	{"<!POP>",		pTxQuePOP},
 	{"<!DIGI>",		pTxDIGI},
@@ -5157,6 +5295,7 @@ static const MTAGS mtags[] = {
 	{"<@MODEM:",	pRxQueMODEM},
 	{"<@RIGCAT:",	pRxQueRIGCAT},
 	{"<@FLRIG:",	pRxQueFLRIG},
+	{"<@RIGTCI:",	pRIGTCInotQueued},
 	{"<@GOFREQ:",	pRxQueGOFREQ},
 	{"<@GOHOME>",	pRxQueGOHOME},
 	{"<@RIGMODE:",	pRxQueRIGMODE},

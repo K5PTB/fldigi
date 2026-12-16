@@ -1106,6 +1106,18 @@ void tci_send(std::string txt)
 	tci_queue(txt);
 }
 
+// As tci_send(), but says whether the command was handed to a live
+// connection. false = no connection or it has closed: nothing was queued.
+bool tci_send_checked(std::string txt)
+{
+	guard_lock R(&run_mutex);
+	if (!ws || ws->getReadyState() == WebSocket::CLOSED) return false;
+	guard_lock S(&send_mutex);
+	if (!send_list) return false;
+	send_list->push_back(txt);
+	return true;
+}
+
 // Unlocked, for the receiver thread's own loop condition: tci_loop() must
 // never take run_mutex (see tci_queue()), and it needs no lock anyway --
 // pthread_create()/pthread_join() bracket the whole lifetime of the ws it

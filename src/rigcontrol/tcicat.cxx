@@ -4,6 +4,7 @@
 //
 // Copyright (C) 2026
 //		Dave Freese, W1HKJ
+//		Chris, KC2RGW (TCI receive attenuator, ported from upstream fldigi)
 //
 // This file is part of fldigi.
 //
@@ -27,8 +28,10 @@
 #include <cstdio>
 #include <cctype>
 #include <atomic>
+#include <cmath>
 
 #include <FL/Fl.H>
+#include <FL/Fl_Spinner.H>
 
 #include "tcicat.h"
 #include "tci_io.h"
@@ -592,4 +595,79 @@ static void tci_do_smeter_update(void *)
 void tci_on_smeter_update()
 {
 	Fl::awake(tci_do_smeter_update);
+}
+
+// ----------------------------------------------------------------------------
+// TCI receive audio attenuator -- "RX level, dB" under Rig Control/TCI -> Rig.
+//
+// Ported from upstream fldigi, branch pu/df, commit 3d4e6fef ("TCI" by Chris,
+// KC2RGW): tci_set_rx_level() and the end of SoundTCI::Read() in
+// src/rigcontrol/tci.cxx, and the TCI_RX_LEVEL setting. Same range, same gain,
+// same setting name, same tooltip. Different here: the control sits in the
+// Rig Control/TCI page instead of a separate dialog; its arrows stop at the
+// ends instead of wrapping (FLTK 1.4 and later; FLTK 1.3 has no switch);
+// a NaN from a hand-edited settings file counts as 0 dB; every change and the
+// level in use at each RX audio subscribe go to the Event log.
+// ----------------------------------------------------------------------------
+
+static const double TCI_RX_LEVEL_MIN = -50.0;
+static const double TCI_RX_LEVEL_MAX = 0.0;
+
+static double tci_rx_level_clamp(double db)
+{
+	if (!(db <= TCI_RX_LEVEL_MAX)) return TCI_RX_LEVEL_MAX;   // also NaN
+	if (db < TCI_RX_LEVEL_MIN) return TCI_RX_LEVEL_MIN;
+	return db;
+}
+
+void tci_rx_level_ui_init(Fl_Spinner *sp)
+{
+	sp->type(FL_FLOAT_INPUT);
+	sp->range(TCI_RX_LEVEL_MIN, TCI_RX_LEVEL_MAX);
+	sp->step(1.0);
+#if FL_API_VERSION >= 10400
+	// FLTK 1.4 wraps by default, so one click up at 0 dB would jump to -50 dB.
+	sp->wrap(0);
+#endif
+	sp->value(tci_rx_level_clamp(progdefaults.tci_rx_level));
+}
+
+void tci_rx_level_set(double db)
+{
+	double was = progdefaults.tci_rx_level;
+	double level = tci_rx_level_clamp(db);
+	if (level != db)
+		LOG_WARN("TCI RX level %g dB is outside %g .. %g dB; using %g dB",
+			db, TCI_RX_LEVEL_MIN, TCI_RX_LEVEL_MAX, level);
+	if (level == was) {
+		LOG_INFO("TCI RX level stays at %g dB (range %g .. %g dB)",
+			level, TCI_RX_LEVEL_MIN, TCI_RX_LEVEL_MAX);
+		return;
+	}
+	progdefaults.tci_rx_level = level;
+	progdefaults.changed = true;
+	LOG_INFO("TCI RX level %g dB (was %g dB): TCI receive audio x %.4g",
+		level, was, pow(10.0, level / 20.0));
+}
+
+void tci_rx_level_log(int rx)
+{
+	double db = progdefaults.tci_rx_level;
+	double level = tci_rx_level_clamp(db);
+	if (level != db)
+		LOG_WARN("TCI RX level %g dB in the settings is outside %g .. %g dB; using %g dB",
+			db, TCI_RX_LEVEL_MIN, TCI_RX_LEVEL_MAX, level);
+	LOG_INFO("TCI RX%d audio: RX level %g dB (x %.4g)",
+		rx + 1, level, pow(10.0, level / 20.0));
+}
+
+void tci_rx_level_apply(float *buf, size_t n)
+{
+	// dB of amplitude. 0 is unity. Only TCI receive audio is scaled.
+	double db = tci_rx_level_clamp(progdefaults.tci_rx_level);
+	if (db != 0.0) {
+		float gain = (float)pow(10.0, db / 20.0);
+		for (size_t i = 0; i < n; i++)
+			buf[i] *= gain;
+	}
 }

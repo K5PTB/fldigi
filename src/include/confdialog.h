@@ -874,6 +874,7 @@ extern Fl_Button *btn_reconnect_tci_server;
 #include "tcicat.h"
 extern Fl_Choice *menuTciRx;
 extern Fl_Box *boxTciTxRx;
+extern Fl_Spinner2 *sp_tci_rx_level;
 extern Fl_Group *grpRigCat;
 extern Fl_Check_Button *chkUSERIGCAT;
 extern Fl_Group *grpRigCAT;

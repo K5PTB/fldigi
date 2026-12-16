@@ -9431,7 +9431,7 @@ progdefaults.changed = true;}
       }
       Fl_Group {} {
         label {TCI receiver  (rig control AND audio)} open
-        xywh {209 237 580 66} box ENGRAVED_FRAME align 21
+        xywh {209 237 580 98} box ENGRAVED_FRAME align 21
       } {
         Fl_Choice menuTciRx {
           label Rig
@@ -9445,6 +9445,15 @@ progdefaults.changed = true;}
         Fl_Box boxTciTxRx {
           label {TX: --}
           tooltip {Which receiver the RADIO will transmit on, as reported by the server. A TCI client cannot move the radio's transmit assignment, so this is not always the receiver selected at left. When they differ, fldigi decodes and logs one frequency while the carrier goes out on another -- the log entry would be wrong.} xywh {592 273 190 24} align 20
+        }
+        Fl_Spinner sp_tci_rx_level {
+          label {RX level, dB}
+          callback {tci_rx_level_set(o->value());
+o->value(progdefaults.tci_rx_level);}
+          tooltip {Attenuate TCI receive audio. 0 is full level, -50 is the lowest.} xywh {344 305 70 24}
+          code0 {tci_rx_level_ui_init(o);}
+          code1 {o->labelsize(FL_NORMAL_SIZE);}
+          class Fl_Spinner2
         }
       }
     }

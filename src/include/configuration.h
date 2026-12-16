@@ -2453,6 +2453,9 @@
               "TCI receiver index (0 = RX1). Selects the receiver for BOTH rig "        \
               "control and audio -- see tci_io.h",                                      \
               0)                                                                        \
+        ELEM_(double, tci_rx_level, "TCI_RX_LEVEL",                                     \
+              "TCI receive attenuator (dB), -50 .. 0. 0 is full level.",                \
+              0.0)                                                                      \
         ELEM_(bool, show_all_codes, "SHOW_ALL_CODES",                                   \
               "Display all rx char's using ascii3 table",                               \
               false)                                                                    \

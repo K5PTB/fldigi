@@ -7339,6 +7339,13 @@ static void cb_menuTciRx(Fl_Choice* o, void*) {
 
 Fl_Box *boxTciTxRx=(Fl_Box *)0;
 
+Fl_Spinner2 *sp_tci_rx_level=(Fl_Spinner2 *)0;
+
+static void cb_sp_tci_rx_level(Fl_Spinner2* o, void*) {
+  tci_rx_level_set(o->value());
+  o->value(progdefaults.tci_rx_level);
+}
+
 Fl_Group *grpRigCat=(Fl_Group *)0;
 
 Fl_Check_Button *chkUSERIGCAT=(Fl_Check_Button *)0;
@@ -17900,7 +17907,7 @@ Fl_Double_Window* ConfigureDialog() {
         } // Fl_Button* btn_reconnect_tci_server
         o->end();
       } // Fl_Group* o
-      { Fl_Group* o = new Fl_Group(209, 237, 580, 66, gettext("TCI receiver  (rig control AND audio)"));
+      { Fl_Group* o = new Fl_Group(209, 237, 580, 98, gettext("TCI receiver  (rig control AND audio)"));
         o->box(FL_ENGRAVED_FRAME);
         o->align(Fl_Align(FL_ALIGN_TOP_LEFT|FL_ALIGN_INSIDE));
         { menuTciRx = new Fl_Choice(344, 273, 230, 24, gettext("Rig"));
@@ -17918,6 +17925,21 @@ Fl_Double_Window* ConfigureDialog() {
 "ency while the carrier goes out on another -- the log entry would be wrong."));
           boxTciTxRx->align(Fl_Align(FL_ALIGN_LEFT|FL_ALIGN_INSIDE));
         } // Fl_Box* boxTciTxRx
+        { Fl_Spinner2* o = sp_tci_rx_level = new Fl_Spinner2(344, 305, 70, 24, gettext("RX level, dB"));
+          sp_tci_rx_level->tooltip(gettext("Attenuate TCI receive audio. 0 is full level, -50 is the lowest."));
+          sp_tci_rx_level->box(FL_NO_BOX);
+          sp_tci_rx_level->color(FL_BACKGROUND_COLOR);
+          sp_tci_rx_level->selection_color(FL_BACKGROUND_COLOR);
+          sp_tci_rx_level->labeltype(FL_NORMAL_LABEL);
+          sp_tci_rx_level->labelfont(0);
+          sp_tci_rx_level->labelsize(14);
+          sp_tci_rx_level->labelcolor(FL_FOREGROUND_COLOR);
+          sp_tci_rx_level->callback((Fl_Callback*)cb_sp_tci_rx_level);
+          sp_tci_rx_level->align(Fl_Align(FL_ALIGN_LEFT));
+          sp_tci_rx_level->when(FL_WHEN_RELEASE);
+          tci_rx_level_ui_init(o);
+          o->labelsize(FL_NORMAL_SIZE);
+        } // Fl_Spinner2* sp_tci_rx_level
         o->end();
       } // Fl_Group* o
       CONFIG_PAGE *p = new CONFIG_PAGE(o, _("Rig Control/TCI"));

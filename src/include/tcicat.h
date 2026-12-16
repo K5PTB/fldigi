@@ -24,6 +24,8 @@
 #ifndef TCICAT_H
 #define TCICAT_H
 
+#include <cstddef>   // size_t
+
 // This is the fldigi-integration adapter over tci_io.cxx (protocol-only).
 // tcicat.cxx owns the fldigi/FLTK-specific glue: UI marshaling via
 // Fl::awake(), the config-driven connect/disconnect lifecycle, and the
@@ -65,6 +67,21 @@ extern void tci_receiver_ui_refresh();
 // connecting. Lives here rather than in the fluid-generated confdialog.cxx
 // so a regeneration cannot drop it.
 extern void tci_tx_indicator_refresh();
+
+// TCI receive audio attenuator -- "RX level, dB" under Rig Control/TCI ->
+// Rig. Ported from upstream fldigi (KC2RGW; see tcicat.cxx). -50 .. 0 dB,
+// 0 is full level. Only TCI receive audio is scaled, never a played-back file.
+class Fl_Spinner;
+// Range, step, arrows that stop at the ends, and the saved value. Called once
+// from the fluid-generated confdialog.cxx (kept here so a regeneration and
+// the FLTK version check cannot be lost there).
+extern void tci_rx_level_ui_init(Fl_Spinner *sp);
+// The spinner's callback: clamp to -50 .. 0, save, log the change.
+extern void tci_rx_level_set(double db);
+// Event-log line with the level in use, at each RX audio (re)subscribe.
+extern void tci_rx_level_log(int rx);
+// SoundTCI::Read(): scale n received samples by the RX level.
+extern void tci_rx_level_apply(float *buf, size_t n);
 
 extern bool init_Tci_RigDialog();
 

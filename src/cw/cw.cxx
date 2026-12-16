@@ -30,7 +30,10 @@
 
 #include <config.h>
 
+#include <atomic>
+#include <cmath>
 #include <cstring>
+#include <cstdint>
 #include <string>
 #include <stdio.h>
 #include <iostream>
@@ -1279,6 +1282,7 @@ static struct {
 	std::string keyed;	// sent, not echoed yet: what the radio still has to key
 	bool gap_owed;		// a send dropped a word gap: send more once keyed is empty
 	bool etx;		// end of the over requested
+	bool started;		// the over's first step has run
 } tci_keyer;
 
 static cMorse *tci_morse = 0;
@@ -1293,6 +1297,7 @@ static void tci_keyer_reset()
 	tci_keyer.keyed.clear();
 	tci_keyer.gap_owed = false;
 	tci_keyer.etx = false;
+	tci_keyer.started = false;
 }
 
 static bool tci_keyer_in_use()
@@ -1416,6 +1421,62 @@ static bool tci_keyer_feed()
 	return tci_keyer_send(out);
 }
 
+// fldigi's CW WPM as last agreed with the server (sent by fldigi or reported
+// by the server); 0 = not yet. Any other fldigi WPM is the operator's change.
+static std::atomic<int> tci_keyer_wpm(0);
+
+// Sends the operator's WPM change, then reads the server's speed, which fldigi
+// follows (tci_cw_keyer_speed_report). The first over only reads. TCI 2.1
+// allows 1..60 WPM for CW_MACROS_SPEED.
+static void tci_keyer_sync_speed(bool over_start)
+{
+	int wpm = static_cast<int>(lround(progdefaults.CWspeed));
+	int agreed = tci_keyer_wpm.load();
+	if (agreed == 0 || wpm == agreed) {
+		if (agreed == 0)
+			tci_keyer_wpm.store(wpm);
+		if (over_start)
+			tci_send_checked("CW_MACROS_SPEED;");
+		return;
+	}
+	tci_keyer_wpm.store(wpm);
+	if (wpm < 1 || wpm > 60) {
+		char msg[96];
+		snprintf(msg, sizeof(msg), "TCI keyer: %d WPM is outside TCI 2.1's 1-60, speed not sent", wpm);
+		tci_keyer_report(msg);
+		return;
+	}
+	char cmd[32];
+	snprintf(cmd, sizeof(cmd), "CW_MACROS_SPEED:%d;", wpm);
+	if (tci_send_checked(cmd))
+		tci_send_checked("CW_MACROS_SPEED;");
+}
+
+// Main thread. CWspeed is set before the agreed value, so the keyer never
+// sees the old WPM as a change and sends it back.
+static void tci_keyer_apply_speed(void *arg)
+{
+	int wpm = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+	if (!tci_keyer_in_use())
+		return;
+	if (static_cast<int>(lround(progdefaults.CWspeed)) != wpm) {
+		progdefaults.CWspeed = wpm;
+		tci_keyer_wpm.store(wpm);
+		set_CWwpm();
+		sync_cw_parameters();
+		char msg[64];
+		snprintf(msg, sizeof(msg), "TCI keyer: CW speed %d WPM from the TCI server", wpm);
+		LOG(debug::INFO_LEVEL, debug::LOG_RIGCONTROL, "%s", msg);
+		put_status(msg, 5.0);
+	} else
+		tci_keyer_wpm.store(wpm);
+}
+
+void tci_cw_keyer_speed_report(int wpm)
+{
+	Fl::awake(tci_keyer_apply_speed, reinterpret_cast<void *>(static_cast<intptr_t>(wpm)));
+}
+
 // Stops the radio's keyer while it still has text from this over: AetherSDR's
 // CW_MACROS_STOP clears every client's CW text, so it is not sent otherwise.
 static void tci_keyer_stop()
@@ -1447,6 +1508,9 @@ static int tci_keyer_tx_process(bool &stopflag)
 		put_echo_char('\n');
 		return -1;
 	}
+
+	tci_keyer_sync_speed(!tci_keyer.started);
+	tci_keyer.started = true;
 
 	while (!tci_keyer.etx &&
 	       tci_keyer.keyed.find_first_of(" \n\r\t") == std::string::npos &&

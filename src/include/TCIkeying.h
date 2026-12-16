@@ -58,5 +58,8 @@ void tci_cw_keyer_audio_dropped();
 // other way than by its own end (abort, a modem change) stops the radio's
 // keyer and clears the keyer's text.
 void tci_cw_keyer_tx_end();
+// A cw_macros_speed report from the server (tci_io.cxx, receiver thread):
+// fldigi's CW WPM follows it while "TCI" is the CW keyer.
+void tci_cw_keyer_speed_report(int wpm);
 
 #endif

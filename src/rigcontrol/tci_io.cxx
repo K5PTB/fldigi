@@ -48,6 +48,7 @@
 #include "strutil.h"
 #include "timeops.h"
 #include "debug.h"
+#include "TCIkeying.h"
 
 LOG_FILE_SOURCE(debug::LOG_RIGCONTROL);
 
@@ -753,6 +754,14 @@ static void handle_command(const std::string& cmd, const std::vector<std::string
 				LOG_INFO("TCI tx_enable: transmit receiver is RX%d", now + 1);
 			tci_on_tx_enable_update();
 		}
+		return;
+	}
+
+	// cw_macros_speed:<wpm>; -- global: the reply to the CW keyer's read, or
+	// another client's change passed on by the server. The keyer follows it.
+	else if (cmd == "CW_MACROS_SPEED") {
+		if (!arg_int(a, 0, ival) || ival < 1) return;
+		tci_cw_keyer_speed_report(ival);
 		return;
 	}
 
